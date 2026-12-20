@@ -35,8 +35,15 @@ struct Card<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.opacity(0.9), in: .rect(cornerRadius: 24))
+        .background(CardFill(), in: .rect(cornerRadius: 24))
         .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
+    }
+}
+
+/// Relleno de tarjeta: blanco en claro, gris translúcido en oscuro (el negro puro no se distingue del fondo).
+struct CardFill: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorScheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.92)
     }
 }
 
@@ -130,7 +137,7 @@ struct StatTile<Accessory: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.opacity(0.9), in: .rect(cornerRadius: 20))
+        .background(CardFill(), in: .rect(cornerRadius: 20))
         .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
     }
 }

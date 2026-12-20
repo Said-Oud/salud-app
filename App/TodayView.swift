@@ -12,6 +12,7 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     hero
@@ -52,9 +53,17 @@ struct TodayView: View {
                     vitals
                     section("Estrés de hoy")
                     stressCard
+                    Color.clear.frame(height: 1).id("fin")
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 30)
+            }
+            .task {
+                if LaunchOptions.args.contains("-bottom") {
+                    try? await Task.sleep(for: .seconds(1))
+                    proxy.scrollTo("fin", anchor: .bottom)
+                }
+            }
             }
             .scrollContentBackground(.hidden)
             .background { TintedBackground(tint: tint) }
@@ -192,7 +201,7 @@ struct StressBars: View {
             AxisMarks(values: [25, 50, 75]) { _ in AxisGridLine().foregroundStyle(.quaternary) }
         }
         .chartXAxis {
-            AxisMarks(values: [0, 6, 12, 18, 23]) { v in
+            AxisMarks(values: [0, 6, 12, 18]) { v in
                 AxisValueLabel { Text("\(v.as(Int.self) ?? 0) h").font(.caption2) }
             }
         }

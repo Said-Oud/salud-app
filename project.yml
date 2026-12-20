@@ -29,6 +29,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Pulso
+        CFBundleDevelopmentRegion: es
+        CFBundleLocalizations: [es]
         UILaunchScreen: {}
         CFBundleURLTypes:
           - CFBundleURLSchemes: [pulso]
@@ -58,6 +60,7 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Pulso
+        CFBundleDevelopmentRegion: es
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

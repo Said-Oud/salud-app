@@ -120,11 +120,12 @@ jobs:
             name=$1; look=$2; shift 2
             xcrun simctl ui "$DEV" appearance "$look"
             xcrun simctl terminate "$DEV" "$BID" 2>/dev/null || true
-            xcrun simctl launch "$DEV" "$BID" -demo "$@"
+            xcrun simctl launch "$DEV" "$BID" -demo -AppleLanguages "(es)" -AppleLocale es_ES "$@"
             sleep 6
             xcrun simctl io "$DEV" screenshot "capturas/$name.png"
           }
           shot 01-hoy light -tab 0
+          shot 01b-hoy-abajo light -tab 0 -bottom
           shot 02-recuperacion light -detail recovery
           shot 03-sueno light -detail sleep
           shot 04-estres light -detail stress
@@ -132,6 +133,7 @@ jobs:
           shot 06-tendencias light -tab 1
           shot 07-ajustes light -tab 2
           shot 08-hoy-oscuro dark -tab 0
+          shot 08b-hoy-oscuro-abajo dark -tab 0 -bottom
           ls -la capturas
 
       - uses: actions/upload-artifact@v4

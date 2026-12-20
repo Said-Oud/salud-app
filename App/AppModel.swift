@@ -110,7 +110,7 @@ enum DemoData {
     static func inputs() -> [DayInput] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
-        var rng = SystemRandomNumberGenerator()
+        var rng = SeededRandom(seed: 42) // siempre los mismos datos: capturas comparables
         return (0...60).reversed().compactMap { offset -> DayInput? in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             let wave = sin(Double(offset) / 4)
@@ -137,5 +137,18 @@ enum DemoData {
             return DayInput(date: day, hrv: hrv, restingHR: rhr, sleep: sleep, heartRate: hr,
                             hrvSamples: hrvSamples, stepsByHour: [18: offset % 2 == 0 ? 3000 : 200])
         }
+    }
+}
+
+/// Generador con semilla (SplitMix64) para que el modo demo dé siempre lo mismo.
+struct SeededRandom: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
     }
 }

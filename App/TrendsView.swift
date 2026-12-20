@@ -95,6 +95,17 @@ struct TrendChart: View {
 }
 
 struct TrendsView: View {
+    private var summary: some View {
+        let values = model.days.suffix(range).compactMap(series.value)
+        let fmt: (Double) -> String = { series == .strain || series == .sleep ? String(format: "%.1f", $0) : "\(Int($0.rounded()))" }
+        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            StatTile(title: "Último", value: values.last.map(fmt) ?? "—", unit: series.unit)
+            StatTile(title: "Media", value: values.isEmpty ? "—" : fmt(values.reduce(0, +) / Double(values.count)), unit: series.unit)
+            StatTile(title: "Mínimo", value: values.min().map(fmt) ?? "—", unit: series.unit)
+            StatTile(title: "Máximo", value: values.max().map(fmt) ?? "—", unit: series.unit)
+        }
+    }
+
     @EnvironmentObject private var model: AppModel
     @State private var series: Series = .recovery
     @State private var range = 30
@@ -128,6 +139,7 @@ struct TrendsView: View {
                     Card(title: series.rawValue, symbol: "chart.xyaxis.line") {
                         TrendChart(series: series, days: Array(model.days.suffix(range)))
                     }
+                    summary
                 }
                 .padding()
             }
