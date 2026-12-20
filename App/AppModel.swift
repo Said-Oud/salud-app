@@ -10,6 +10,9 @@ final class AppModel: ObservableObject {
     /// Paso en curso mientras carga ("Pidiendo permiso…", "Leyendo Salud…").
     @Published var status: String?
     @Published var message: String?
+    /// Falta dar permiso: la pantalla muestra el botón que abre la ventana de Salud.
+    @Published var needsAuthorization = false
+    @Published var authTrigger = false
     @Published var profile = SharedStore.profile {
         didSet { SharedStore.profile = profile }
     }
@@ -39,11 +42,14 @@ final class AppModel: ObservableObject {
         }
         guard HealthKitService.isAvailable else { message = "Salud no está disponible en este dispositivo"; return }
         do {
-            status = "Pidiendo permiso a Salud…"
-            healthLog.notice("Pidiendo autorización")
-            try await health.requestAuthorization()
+            status = "Comprobando permisos…"
+            if await health.needsAuthorization() {
+                needsAuthorization = true
+                message = nil
+                return
+            }
+            needsAuthorization = false
             status = "Leyendo tus datos de Salud…"
-            healthLog.notice("Autorización respondida; leyendo")
             let inputs = try await health.loadInputs()
             status = "Calculando…"
             let profile = self.profile

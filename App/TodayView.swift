@@ -13,6 +13,19 @@ struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     hero
+                    if model.needsAuthorization && !model.demoMode {
+                        Card {
+                            Label("Pulso necesita leer tus datos de Salud", systemImage: "heart.text.square.fill")
+                                .font(.headline)
+                            Text("HRV, pulso, sueño, pasos y entrenamientos. Los datos no salen de tu iPhone.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Button { model.authTrigger.toggle() } label: {
+                                Text("Dar permiso a Salud").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.pink)
+                        }
+                    }
                     if let status = model.status {
                         Label(status, systemImage: "arrow.triangle.2.circlepath")
                             .font(.footnote).foregroundStyle(.secondary)

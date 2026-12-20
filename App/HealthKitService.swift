@@ -23,8 +23,10 @@ final class HealthKitService {
         HKObjectType.workoutType(),
     ]
 
-    func requestAuthorization() async throws {
-        try await store.requestAuthorization(toShare: [], read: readTypes)
+    /// true si hay que enseñar la ventana de permisos (algún tipo sin preguntar todavía).
+    func needsAuthorization() async -> Bool {
+        let status = try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)
+        return status != .unnecessary
     }
 
     // MARK: Carga de días

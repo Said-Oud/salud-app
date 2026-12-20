@@ -1,4 +1,5 @@
 import SwiftUI
+import HealthKitUI
 
 @main
 struct PulsoApp: App {
@@ -13,6 +14,13 @@ struct PulsoApp: App {
             }
             .environmentObject(model)
             .task { await model.refresh() }
+            .healthDataAccessRequest(store: model.health.store, readTypes: model.health.readTypes,
+                                     trigger: model.authTrigger) { result in
+                Task {
+                    if case .failure(let error) = result { model.message = "Salud: \(error.localizedDescription)" }
+                    await model.refresh()
+                }
+            }
         }
     }
 }
