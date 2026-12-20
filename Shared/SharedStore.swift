@@ -40,8 +40,32 @@ enum SharedStore {
         }
     }
 
+    private static let liveKey = "live.v1"
+
+    static var live: LiveState? {
+        get { defaults.data(forKey: liveKey).flatMap { try? JSONDecoder().decode(LiveState.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: liveKey) }
+    }
+
     static var demoMode: Bool {
         get { defaults.bool(forKey: demoKey) }
         set { defaults.set(newValue, forKey: demoKey) }
     }
+}
+
+/// Lectura más reciente para "Ahora": estrés en directo, pulso y batería.
+struct LiveState: Codable, Equatable {
+    var stress: Int?
+    var heartRate: Double?
+    var battery: Int?
+    /// Hora de la última lectura de pulso.
+    var date: Date
+    var moving = false
+
+    /// Hace cuánto de la última lectura, en texto corto.
+    var age: String {
+        let m = Int(Date.now.timeIntervalSince(date) / 60)
+        return m < 1 ? "ahora" : m < 60 ? "hace \(m) min" : "hace \(m / 60) h"
+    }
+    var isFresh: Bool { Date.now.timeIntervalSince(date) < 20 * 60 }
 }

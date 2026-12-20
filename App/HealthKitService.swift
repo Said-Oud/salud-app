@@ -19,11 +19,14 @@ final class HealthKitService {
         HKQuantityType(.stepCount),
         HKQuantityType(.respiratoryRate),
         HKQuantityType(.oxygenSaturation),
+        HKQuantityType(.appleSleepingWristTemperature),
+        HKQuantityType(.activeEnergyBurned),
         HKCategoryType(.sleepAnalysis),
+        HKSeriesType.heartbeat(),
         HKObjectType.workoutType(),
     ]
 
-    /// true si hay que enseñar la ventana de permisos (algún tipo sin preguntar todavía).
+    /// true si hay que dar permiso (algún tipo sin preguntar todavía).
     func needsAuthorization() async -> Bool {
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: readTypes)
         return status != .unnecessary
@@ -31,55 +34,99 @@ final class HealthKitService {
 
     // MARK: Carga de días
 
-    /// `days` días de historia (para las líneas base); FC y pasos solo de los últimos `detailDays`.
-    func loadInputs(days: Int = 60, detailDays: Int = 14) async throws -> [DayInput] {
+    func loadInputs(days: Int = 60) async throws -> [DayInput] {
         let today = calendar.startOfDay(for: .now)
-        guard let start = calendar.date(byAdding: .day, value: -days, to: today),
-              let detailStart = calendar.date(byAdding: .day, value: -detailDays, to: today) else { return [] }
+        guard let start = calendar.date(byAdding: .day, value: -days, to: today) else { return [] }
         let end = Date.now
-
-        async let hrvSamples = quantity(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), from: start.addingTimeInterval(-86400), to: end)
-        async let rhrSamples = quantity(.restingHeartRate, unit: .count().unitDivided(by: .minute()), from: start, to: end)
-        // FC como media cada 5 minutos: con el Watch puede haber cientos de miles de lecturas
-        async let hrSamples = averages(.heartRate, unit: .count().unitDivided(by: .minute()), from: detailStart, to: end)
-        async let sleepSamples = sleep(from: start.addingTimeInterval(-86400), to: end)
-        async let workouts = workouts(from: detailStart, to: end)
-        async let steps = hourlySteps(from: detailStart, to: end)
-
+        let bpm = HKUnit.count().unitDivided(by: .minute())
         let clock = ContinuousClock.now
-        let hrv = preferWatch(try await hrvSamples)
-        let rhr = preferWatch(try await rhrSamples)
-        let hr = try await hrSamples
-        let sleepAll = try await sleepSamples
-        let workoutIntervals = try await workouts
-        let stepsByHour = try await steps
-        healthLog.notice("Salud leída en \(String(describing: ContinuousClock.now - clock), privacy: .public): HRV \(hrv.count) FCr \(rhr.count) FC5m \(hr.count) sueño \(sleepAll.count) entrenos \(workoutIntervals.count)")
+
+        async let hrvQ = quantity(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), from: start - 86400, to: end)
+        async let rhrQ = quantity(.restingHeartRate, unit: bpm, from: start, to: end)
+        async let rrQ = quantity(.respiratoryRate, unit: bpm, from: start - 86400, to: end)
+        async let spo2Q = quantity(.oxygenSaturation, unit: .percent(), from: start - 86400, to: end)
+        async let tempQ = quantity(.appleSleepingWristTemperature, unit: .degreeCelsius(), from: start - 86400, to: end)
+        // FC como media cada 5 minutos: con el Watch puede haber cientos de miles de lecturas.
+        async let hrQ = averages(.heartRate, unit: bpm, from: start - 86400, to: end)
+        async let sleepQ = sleep(from: start - 86400, to: end)
+        async let workoutQ = workouts(from: start, to: end)
+        async let stepsQ = quarterSteps(from: start, to: end)
+
+        let hrv = preferWatch(try await hrvQ)
+        let rhr = preferWatch(try await rhrQ)
+        let rr = preferWatch((try? await rrQ) ?? [])
+        let spo2 = preferWatch((try? await spo2Q) ?? [])
+        let temp = (try? await tempQ) ?? []
+        let hr = try await hrQ
+        let sleepAll = try await sleepQ
+        let workoutList = (try? await workoutQ) ?? []
+        let steps = (try? await stepsQ) ?? [:]
+        healthLog.notice("Salud leída en \(String(describing: ContinuousClock.now - clock), privacy: .public): HRV \(hrv.count) FCr \(rhr.count) FC5m \(hr.count) sueño \(sleepAll.count) entrenos \(workoutList.count)")
 
         var inputs: [DayInput] = []
         var day = start
         while day <= today {
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             let night = sleepSummary(for: day, samples: sleepAll)
+            // Ventana nocturna: el sueño registrado o, si no hay, la madrugada (00–09 h).
+            let window = night.map { ($0.start, $0.end) } ?? (day, day.addingTimeInterval(9 * 3600))
+            let inNight: (Q) -> Bool = { $0.startDate >= window.0 && $0.startDate <= window.1 }
+            let dayHR = hr.filter { $0.startDate >= day && $0.startDate < next }
 
-            // HRV nocturna: lecturas durante el sueño; si no hay, las de la madrugada (00–09 h).
-            let window: (Date, Date) = night.map { ($0.start, $0.end) } ?? (day, day.addingTimeInterval(9 * 3600))
-            let nightHRV = hrv.filter { $0.startDate >= window.0 && $0.startDate <= window.1 }.map(\.value)
-            let dayRHR = rhr.filter { $0.startDate >= day && $0.startDate < next }.map(\.value)
-            let isDetail = day >= detailStart
-
-            inputs.append(DayInput(
+            var input = DayInput(
                 date: day,
-                hrv: mean(nightHRV),
-                restingHR: mean(dayRHR),
+                hrv: mean(hrv.filter(inNight).map(\.value)),
+                restingHR: overnightRestingHR(hr.filter(inNight)) ?? mean(rhr.filter { $0.startDate >= day && $0.startDate < next }.map(\.value)),
                 sleep: night,
-                heartRate: isDetail ? hr.filter { $0.startDate >= day && $0.startDate < next }.map { Sample(date: $0.startDate, value: $0.value) } : [],
-                hrvSamples: isDetail ? hrv.filter { $0.startDate >= day && $0.startDate < next }.map { Sample(date: $0.startDate, value: $0.value) } : [],
-                stepsByHour: isDetail ? (stepsByHour[day] ?? [:]) : [:],
-                workouts: isDetail ? workoutIntervals.filter { $0.end >= day && $0.start < next } : []
-            ))
+                heartRate: dayHR.map { Sample(date: $0.startDate, value: $0.value) },
+                hrvSamples: hrv.filter { $0.startDate >= day && $0.startDate < next }.map { Sample(date: $0.startDate, value: $0.value) }
+            )
+            input.respiratoryRate = mean(rr.filter(inNight).map(\.value))
+            input.spo2 = mean(spo2.filter(inNight).map { $0.value * 100 })
+            input.wristTemp = temp.last { $0.startDate >= window.0 - 3600 && $0.startDate <= window.1 + 3600 }?.value
+            input.stepsByQuarter = steps[day] ?? [:]
+            input.workoutInfos = workoutList.filter { $0.end >= day && $0.start < next }
+            input.naps = naps(on: day, samples: sleepAll)
+            inputs.append(input)
             day = next
         }
+
+        // RMSSD latido a latido solo de las últimas noches (cada serie es una consulta aparte).
+        for i in inputs.indices.suffix(7) {
+            if let s = inputs[i].sleep { inputs[i].rmssd = try? await nightlyRMSSD(from: s.start, to: s.end) }
+        }
+        healthLog.notice("Días preparados en \(String(describing: ContinuousClock.now - clock), privacy: .public)")
         return inputs
+    }
+
+    /// FC en reposo nocturna como en Athlytic: la media de 30 minutos más baja durante el sueño.
+    private func overnightRestingHR(_ fiveMinute: [Q]) -> Double? {
+        guard fiveMinute.count >= 12 else { return nil }
+        let values = fiveMinute.map(\.value)
+        var best = Double.infinity
+        for i in 0...(values.count - 6) {
+            best = min(best, values[i..<(i + 6)].reduce(0, +) / 6)
+        }
+        return best.isFinite ? best : nil
+    }
+
+    // MARK: Ahora mismo (estrés en directo)
+
+    struct LiveReadings {
+        var heartRate: [Sample]
+        var hrv: [Sample]
+        var steps: Double
+    }
+
+    func liveReadings() async throws -> LiveReadings {
+        let end = Date.now
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        async let hr = quantity(.heartRate, unit: bpm, from: end - 3 * 3600, to: end)
+        async let hrv = quantity(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), from: end - 3 * 3600, to: end)
+        async let steps = sum(.stepCount, unit: .count(), from: end - 900, to: end)
+        return LiveReadings(heartRate: try await hr.map { Sample(date: $0.startDate, value: $0.value) },
+                            hrv: (try? await hrv)?.map { Sample(date: $0.startDate, value: $0.value) } ?? [],
+                            steps: (try? await steps) ?? 0)
     }
 
     // MARK: Consultas
@@ -101,6 +148,13 @@ final class HealthKitService {
         }
     }
 
+    private func sum(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async throws -> Double {
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
+        let descriptor = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(id), predicate: predicate),
+                                                     options: .cumulativeSum)
+        return try await descriptor.result(for: store)?.sumQuantity()?.doubleValue(for: unit) ?? 0
+    }
+
     /// Media de cada intervalo de 5 minutos.
     private func averages(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async throws -> [Q] {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
@@ -120,6 +174,26 @@ final class HealthKitService {
         return result
     }
 
+    /// Pasos por cuarto de hora, agrupados por día.
+    private func quarterSteps(from: Date, to: Date) async throws -> [Date: [Int: Double]] {
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(.stepCount), predicate: predicate),
+            options: .cumulativeSum,
+            anchorDate: calendar.startOfDay(for: from),
+            intervalComponents: DateComponents(minute: 15)
+        )
+        let collection = try await descriptor.result(for: store)
+        var result: [Date: [Int: Double]] = [:]
+        collection.enumerateStatistics(from: from, to: to) { stats, _ in
+            guard let sum = stats.sumQuantity()?.doubleValue(for: .count()) else { return }
+            let day = self.calendar.startOfDay(for: stats.startDate)
+            let quarter = Int(stats.startDate.timeIntervalSince(day) / 900)
+            result[day, default: [:]][quarter] = sum
+        }
+        return result
+    }
+
     private func sleep(from: Date, to: Date) async throws -> [HKCategorySample] {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
         let descriptor = HKSampleQueryDescriptor(
@@ -129,30 +203,58 @@ final class HealthKitService {
         return try await descriptor.result(for: store)
     }
 
-    private func workouts(from: Date, to: Date) async throws -> [Interval] {
+    private func workouts(from: Date, to: Date) async throws -> [WorkoutInfo] {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
         let descriptor = HKSampleQueryDescriptor(predicates: [.workout(predicate)], sortDescriptors: [SortDescriptor(\.startDate)])
-        return try await descriptor.result(for: store).map { Interval(start: $0.startDate, end: $0.endDate) }
+        return try await descriptor.result(for: store).map { w in
+            let kcal = w.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie())
+            let avg = w.statistics(for: HKQuantityType(.heartRate))?.averageQuantity()?.doubleValue(for: .count().unitDivided(by: .minute()))
+            return WorkoutInfo(start: w.startDate, end: w.endDate, name: w.workoutActivityType.nombre, kcal: kcal, avgHR: avg)
+        }
     }
 
-    /// Pasos por hora, agrupados por día.
-    private func hourlySteps(from: Date, to: Date) async throws -> [Date: [Int: Double]] {
+    /// RMSSD de las series latido a latido que el reloj guarda durante la noche.
+    private func nightlyRMSSD(from: Date, to: Date) async throws -> Double? {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
-        let descriptor = HKStatisticsCollectionQueryDescriptor(
-            predicate: .quantitySample(type: HKQuantityType(.stepCount), predicate: predicate),
-            options: .cumulativeSum,
-            anchorDate: calendar.startOfDay(for: from),
-            intervalComponents: DateComponents(hour: 1)
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.sample(type: HKSeriesType.heartbeat(), predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate)]
         )
-        let collection = try await descriptor.result(for: store)
-        var result: [Date: [Int: Double]] = [:]
-        collection.enumerateStatistics(from: from, to: to) { stats, _ in
-            guard let sum = stats.sumQuantity()?.doubleValue(for: .count()) else { return }
-            let day = self.calendar.startOfDay(for: stats.startDate)
-            let hour = self.calendar.component(.hour, from: stats.startDate)
-            result[day, default: [:]][hour] = sum
+        let series = try await descriptor.result(for: store).compactMap { $0 as? HKHeartbeatSeriesSample }
+        var values: [Double] = []
+        for s in series.prefix(20) {
+            if let v = try await rmssd(of: s) { values.append(v) }
         }
-        return result
+        return mean(values)
+    }
+
+    private func rmssd(of sample: HKHeartbeatSeriesSample) async throws -> Double? {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Double?, Error>) in
+            var beats: [(t: Double, gap: Bool)] = []
+            var finished = false
+            let query = HKHeartbeatSeriesQuery(heartbeatSeries: sample) { _, t, gap, done, error in
+                guard !finished else { return }
+                if let error { finished = true; cont.resume(throwing: error); return }
+                beats.append((t, gap))
+                guard done else { return }
+                finished = true
+                // Intervalos entre latidos; si el latido viene tras un hueco, ese intervalo no vale.
+                var rr: [Double?] = []
+                if beats.count > 1 {
+                    for i in 1..<beats.count { rr.append(beats[i].gap ? nil : (beats[i].t - beats[i - 1].t) * 1000) }
+                }
+                var diffs: [Double] = []
+                if rr.count > 1 {
+                    for i in 1..<rr.count {
+                        if let a = rr[i - 1], let b = rr[i], (300...2000).contains(a), (300...2000).contains(b) {
+                            diffs.append((b - a) * (b - a))
+                        }
+                    }
+                }
+                cont.resume(returning: diffs.count >= 10 ? (diffs.reduce(0, +) / Double(diffs.count)).squareRoot() : nil)
+            }
+            store.execute(query)
+        }
     }
 
     // MARK: Fuentes y sueño
@@ -174,10 +276,21 @@ final class HealthKitService {
         let windowEnd = day.addingTimeInterval(14 * 3600)
         let night = samples.filter { $0.endDate > windowStart && $0.endDate <= windowEnd }
         guard !night.isEmpty else { return nil }
-
         let bySource = Dictionary(grouping: night) { $0.sourceRevision.source.bundleIdentifier }
-        let summaries = bySource.values.compactMap(summarize)
-        return summaries.max { $0.asleep < $1.asleep }
+        return bySource.values.compactMap(summarize).max { $0.asleep < $1.asleep }
+    }
+
+    /// Siestas: sueño que acaba entre las 14:00 y las 21:00 (de la fuente que más registró).
+    private func naps(on day: Date, samples: [HKCategorySample]) -> TimeInterval {
+        let from = day.addingTimeInterval(14 * 3600), to = day.addingTimeInterval(21 * 3600)
+        let naps = samples.filter { $0.endDate > from && $0.endDate <= to && Self.isAsleep($0) }
+        let bySource = Dictionary(grouping: naps) { $0.sourceRevision.source.bundleIdentifier }
+        return bySource.values.map { $0.reduce(0) { $0 + $1.endDate.timeIntervalSince($1.startDate) } }.max() ?? 0
+    }
+
+    static func isAsleep(_ s: HKCategorySample) -> Bool {
+        guard let v = HKCategoryValueSleepAnalysis(rawValue: s.value) else { return false }
+        return v != .inBed && v != .awake
     }
 
     private func summarize(_ samples: [HKCategorySample]) -> SleepSummary? {
@@ -194,7 +307,7 @@ final class HealthKitService {
             case .asleepUnspecified: asleep += d
             default: continue
             }
-            if HKCategoryValueSleepAnalysis(rawValue: s.value) != .inBed && HKCategoryValueSleepAnalysis(rawValue: s.value) != .awake {
+            if Self.isAsleep(s) {
                 asleepStart = min(asleepStart ?? s.startDate, s.startDate)
                 asleepEnd = max(asleepEnd ?? s.endDate, s.endDate)
             }
@@ -208,25 +321,56 @@ final class HealthKitService {
         values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
-    // MARK: Segundo plano
+    // MARK: Avisos de Salud
 
-    /// Avisa cuando llegan HRV, FC en reposo o sueño nuevos, aunque la app esté cerrada.
-    func observeChanges(_ onChange: @escaping @Sendable () async -> Void) {
-        let types: [HKSampleType] = [
+    /// Avisa cuando llegan datos nuevos. En segundo plano solo los nocturnos (máx. 1/h);
+    /// con la app abierta también la FC, para el estrés en directo.
+    func observeChanges(_ onChange: @escaping @Sendable (HKSampleType) async -> Void) {
+        let background: [HKSampleType] = [
             HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.restingHeartRate),
             HKCategoryType(.sleepAnalysis),
         ]
-        for type in types {
+        for type in background + [HKQuantityType(.heartRate)] {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
                 guard error == nil else { completion(); return }
                 Task {
-                    await onChange()
+                    await onChange(type)
                     completion()
                 }
             }
             store.execute(query)
+        }
+        for type in background {
             store.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
+        }
+    }
+}
+
+extension HKWorkoutActivityType {
+    var nombre: String {
+        switch self {
+        case .running: "Carrera"
+        case .walking: "Caminata"
+        case .cycling: "Ciclismo"
+        case .swimming: "Natación"
+        case .hiking: "Senderismo"
+        case .traditionalStrengthTraining, .functionalStrengthTraining: "Fuerza"
+        case .highIntensityIntervalTraining: "HIIT"
+        case .yoga: "Yoga"
+        case .elliptical: "Elíptica"
+        case .rowing: "Remo"
+        case .soccer: "Fútbol"
+        case .basketball: "Baloncesto"
+        case .tennis, .badminton, .squash, .racquetball, .tableTennis: "Raqueta"
+        case .cardioDance, .socialDance: "Baile"
+        case .coreTraining: "Core"
+        case .mixedCardio: "Cardio"
+        case .stairClimbing, .stairs: "Escaleras"
+        case .boxing, .kickboxing, .martialArts: "Combate"
+        case .pilates: "Pilates"
+        case .cooldown, .flexibility: "Estiramientos"
+        default: "Entrenamiento"
         }
     }
 }

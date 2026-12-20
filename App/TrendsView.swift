@@ -4,7 +4,8 @@ import HealthCore
 
 /// Serie de una métrica para las gráficas.
 enum Series: String, CaseIterable, Identifiable {
-    case recovery = "Recuperación", hrv = "HRV", rhr = "FC reposo", sleep = "Sueño", strain = "Esfuerzo", stress = "Estrés"
+    case recovery = "Recuperación", hrv = "HRV", rhr = "FC reposo", sleep = "Sueño", strain = "Esfuerzo", stress = "Estrés",
+         energy = "Energía", respiration = "Respiración", load = "Carga"
     var id: String { rawValue }
 
     func value(_ d: DayScores) -> Double? {
@@ -15,12 +16,20 @@ enum Series: String, CaseIterable, Identifiable {
         case .sleep: d.sleep?.asleepHours
         case .strain: d.strain
         case .stress: d.stress.map(Double.init)
+        case .energy: d.batteryNow.map(Double.init)
+        case .respiration: d.respiratoryRate
+        case .load: d.load.map { $0.ratio }
         }
     }
 
+    /// Se muestra con un decimal.
+    var decimal: Bool { [.strain, .sleep, .respiration, .load].contains(self) }
+
     var unit: String {
         switch self {
-        case .recovery, .stress: "%"
+        case .recovery, .stress, .energy: "%"
+        case .respiration: "rpm"
+        case .load: ""
         case .hrv: "ms"
         case .rhr: "lpm"
         case .sleep: "h"
@@ -36,6 +45,9 @@ enum Series: String, CaseIterable, Identifiable {
         case .sleep: .indigo
         case .strain: .blue
         case .stress: .orange
+        case .energy: .mint
+        case .respiration: .teal
+        case .load: .purple
         }
     }
 
@@ -45,6 +57,7 @@ enum Series: String, CaseIterable, Identifiable {
         case .strain: self = .strain
         case .sleep: self = .sleep
         case .stress: self = .stress
+        case .energy: self = .energy
         }
     }
 }
@@ -90,14 +103,14 @@ struct TrendChart: View {
     }
 
     private func format(_ v: Double) -> String {
-        series == .strain || series == .sleep ? String(format: "%.1f", v) : "\(Int(v.rounded()))"
+        series.decimal ? String(format: "%.1f", v) : "\(Int(v.rounded()))"
     }
 }
 
 struct TrendsView: View {
     private var summary: some View {
         let values = model.days.suffix(range).compactMap(series.value)
-        let fmt: (Double) -> String = { series == .strain || series == .sleep ? String(format: "%.1f", $0) : "\(Int($0.rounded()))" }
+        let fmt: (Double) -> String = { series.decimal ? String(format: "%.1f", $0) : "\(Int($0.rounded()))" }
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
             StatTile(title: "Último", value: values.last.map(fmt) ?? "—", unit: series.unit)
             StatTile(title: "Media", value: values.isEmpty ? "—" : fmt(values.reduce(0, +) / Double(values.count)), unit: series.unit)

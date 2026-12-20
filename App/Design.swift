@@ -206,10 +206,11 @@ func stressColor(_ v: Int) -> Color {
 }
 
 /// Diferencia frente a la media, con color según si es buena o mala.
-func deltaNote(current: Double?, baseline: Double?, unit: String, higherIsBetter: Bool) -> (String, Color)? {
+func deltaNote(current: Double?, baseline: Double?, unit: String, higherIsBetter: Bool, decimals: Bool = false) -> (String, Color)? {
     guard let current, let baseline else { return nil }
-    let diff = (current - baseline).rounded()
+    let diff = decimals ? ((current - baseline) * 10).rounded() / 10 : (current - baseline).rounded()
     if diff == 0 { return ("Igual que tu media", .secondary) }
     let good = higherIsBetter ? diff > 0 : diff < 0
-    return ("\(diff > 0 ? "▲" : "▼") \(Int(abs(diff))) \(unit) vs. tu media", good ? .green : .orange)
+    let amount = decimals ? String(format: "%.1f", abs(diff)) : "\(Int(abs(diff)))"
+    return ("\(diff > 0 ? "▲" : "▼") \(amount) \(unit) vs. tu media", good ? .green : .orange)
 }

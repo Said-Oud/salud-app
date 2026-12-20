@@ -3,7 +3,7 @@ import HealthCore
 
 /// Colores y textos de cada métrica, iguales en la app y en el widget.
 enum Metric: String, CaseIterable, Identifiable {
-    case recovery, strain, sleep, stress
+    case recovery, strain, sleep, stress, energy
     var id: String { rawValue }
 
     var title: String {
@@ -12,6 +12,7 @@ enum Metric: String, CaseIterable, Identifiable {
         case .strain: "Esfuerzo"
         case .sleep: "Sueño"
         case .stress: "Estrés"
+        case .energy: "Energía"
         }
     }
 
@@ -21,6 +22,7 @@ enum Metric: String, CaseIterable, Identifiable {
         case .strain: "flame.fill"
         case .sleep: "bed.double.fill"
         case .stress: "waveform.path.ecg"
+        case .energy: "bolt.fill"
         }
     }
 
@@ -31,6 +33,7 @@ enum Metric: String, CaseIterable, Identifiable {
         case .strain: return day.strain
         case .sleep: return day.sleepScore.map(Double.init)
         case .stress: return day.stress.map(Double.init)
+        case .energy: return day.batteryNow.map(Double.init)
         }
     }
 
@@ -52,6 +55,9 @@ enum Metric: String, CaseIterable, Identifiable {
         case .strain: return .blue
         case .sleep: return .indigo
         case .stress: return .orange
+        case .energy:
+            guard let b = day?.batteryNow else { return .gray }
+            return b >= 50 ? .mint : (b >= 25 ? .yellow : .red)
         }
     }
 }

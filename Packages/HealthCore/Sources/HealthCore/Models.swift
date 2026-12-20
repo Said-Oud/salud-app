@@ -73,7 +73,29 @@ public struct DayScores: Codable, Equatable, Sendable, Identifiable {
     public var hrvBaseline: Double?
     public var restingHRBaseline: Double?
 
+    // v2
+    public var rmssd: Double?
+    public var respiratoryRate: Double?
+    public var respiratoryRateBaseline: Double?
+    public var spo2: Double?
+    public var wristTempDelta: Double?
+    /// Lo que necesitabas la noche que acaba este día.
+    public var sleepNeed: SleepNeed?
+    /// Lo que necesitas la noche siguiente (se muestra hoy).
+    public var tonightNeed: SleepNeed?
+    public var sleepPerformance: Int?
+    public var recommendedBedtime: Date?
+    public var stressTimeline: [TimePoint]?
+    public var stressMinutes: [Int]?
+    public var battery: [TimePoint]?
+    public var zoneMinutes: [Double]?
+    public var workouts: [WorkoutInfo]?
+    public var load: TrainingLoad?
+    public var illnessSignals: [String]?
+
     public var id: Date { date }
+    /// Último valor de la batería del día.
+    public var batteryNow: Int? { battery?.last?.value }
 
     public init(date: Date, hrv: Double? = nil, restingHR: Double? = nil, sleep: SleepSummary? = nil,
                 sleepScore: Int? = nil, recovery: Int? = nil, strain: Double? = nil, stress: Int? = nil,
@@ -102,6 +124,16 @@ public struct DayInput: Sendable {
     public var hrvSamples: [Sample]
     public var stepsByHour: [Int: Double]
     public var workouts: [Interval]
+    /// Pasos por cuarto de hora (0–95). Si está vacío se usa stepsByHour.
+    public var stepsByQuarter: [Int: Double] = [:]
+    public var workoutInfos: [WorkoutInfo] = []
+    public var rmssd: Double?
+    public var respiratoryRate: Double?
+    public var spo2: Double?
+    /// Temperatura de muñeca durmiendo (°C absolutos); la desviación se calcula frente al historial.
+    public var wristTemp: Double?
+    /// Siestas del día (segundos).
+    public var naps: TimeInterval = 0
 
     public init(date: Date, hrv: Double? = nil, restingHR: Double? = nil, sleep: SleepSummary? = nil,
                 heartRate: [Sample] = [], hrvSamples: [Sample] = [], stepsByHour: [Int: Double] = [:],
@@ -126,4 +158,69 @@ public struct Profile: Codable, Equatable, Sendable {
         self.sleepNeedHours = sleepNeedHours
     }
     public var maxHR: Double { 208 - 0.7 * Double(age) }
+}
+
+/// Valor en un momento del día (minutos desde las 00:00).
+public struct TimePoint: Codable, Equatable, Sendable, Identifiable {
+    public var minute: Int
+    public var value: Int
+    public var id: Int { minute }
+    public init(minute: Int, value: Int) {
+        self.minute = minute
+        self.value = value
+    }
+}
+
+/// Sueño necesario esta noche y de dónde sale (segundos).
+public struct SleepNeed: Codable, Equatable, Sendable {
+    public var base: TimeInterval
+    public var strain: TimeInterval
+    public var debt: TimeInterval
+    public var naps: TimeInterval
+    public var total: TimeInterval { max(base + strain + debt - naps, base * 0.75) }
+    public init(base: TimeInterval, strain: TimeInterval, debt: TimeInterval, naps: TimeInterval) {
+        self.base = base
+        self.strain = strain
+        self.debt = debt
+        self.naps = naps
+    }
+}
+
+/// Entrenamiento con lo necesario para listarlo.
+public struct WorkoutInfo: Codable, Equatable, Sendable, Identifiable {
+    public var start: Date
+    public var end: Date
+    public var name: String
+    public var kcal: Double?
+    public var avgHR: Double?
+    public var strain: Double?
+    public var id: Date { start }
+    public init(start: Date, end: Date, name: String, kcal: Double? = nil, avgHR: Double? = nil, strain: Double? = nil) {
+        self.start = start
+        self.end = end
+        self.name = name
+        self.kcal = kcal
+        self.avgHR = avgHR
+        self.strain = strain
+    }
+    public var interval: Interval { Interval(start: start, end: end) }
+}
+
+/// Carga de entrenamiento: esfuerzo medio de 7 días frente a 28 (ratio agudo:crónico).
+public struct TrainingLoad: Codable, Equatable, Sendable {
+    public var acute: Double
+    public var chronic: Double
+    public var ratio: Double { chronic > 0.5 ? acute / chronic : 1 }
+    public init(acute: Double, chronic: Double) {
+        self.acute = acute
+        self.chronic = chronic
+    }
+    public var label: String {
+        switch ratio {
+        case ..<0.8: return "Perdiendo forma"
+        case ..<1.3: return "Óptima"
+        case ..<1.5: return "Alta"
+        default: return "Riesgo de sobrecarga"
+        }
+    }
 }

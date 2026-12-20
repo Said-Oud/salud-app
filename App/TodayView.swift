@@ -13,57 +13,35 @@ struct TodayView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    hero
-                    if model.needsAuthorization && !model.demoMode {
-                        Card {
-                            Label("Pulso necesita leer tus datos de Salud", systemImage: "heart.text.square.fill")
-                                .font(.headline)
-                            Text("HRV, pulso, sueño, pasos y entrenamientos. Los datos no salen de tu iPhone.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                            if model.authSheetFailed {
-                                Text("La ventana de permisos no se ha abierto. Dalos a mano: en Salud, toca tu foto › Privacidad › Apps › Pulso › Activar todo. Al volver, Pulso se recarga sola.")
-                                    .font(.subheadline)
-                                Button { openURL(URL(string: "x-apple-health://")!) } label: {
-                                    Text("Abrir Salud").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.pink)
-                            } else {
-                                Button { model.requestAuthorization() } label: {
-                                    Text("Dar permiso a Salud").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.pink)
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        hero
+                        if model.needsAuthorization && !model.demoMode { authCard }
+                        statusLine
+                        if let signals = day?.illnessSignals, !signals.isEmpty { illnessCard(signals) }
+                        nowCard.id("ahora")
+                        section("Tu día").id("dia")
+                        metricsCard
+                        tonightCard.id("noche")
+                        section("Constantes de anoche").id("constantes")
+                        vitals
+                        section("Estrés de hoy").id("estres")
+                        stressCard
+                        if let load = day?.load {
+                            section("Carga de entrenamiento").id("carga")
+                            LoadCard(load: load)
                         }
+                        Color.clear.frame(height: 1).id("fin")
                     }
-                    if let status = model.status {
-                        Label(status, systemImage: "arrow.triangle.2.circlepath")
-                            .font(.footnote).foregroundStyle(.secondary)
-                            .symbolEffect(.rotate, isActive: true)
-                    } else if let message = model.message {
-                        Label(message, systemImage: "info.circle")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 30)
+                }
+                .task {
+                    if let target = LaunchOptions.scroll {
+                        try? await Task.sleep(for: .seconds(1))
+                        proxy.scrollTo(target, anchor: target == "fin" ? .bottom : .top)
                     }
-                    section("Tu día")
-                    metricsCard
-                    section("Constantes de anoche")
-                    vitals
-                    section("Estrés de hoy")
-                    stressCard
-                    Color.clear.frame(height: 1).id("fin")
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 30)
-            }
-            .task {
-                if LaunchOptions.args.contains("-bottom") {
-                    try? await Task.sleep(for: .seconds(1))
-                    proxy.scrollTo("fin", anchor: .bottom)
-                }
-            }
             }
             .scrollContentBackground(.hidden)
             .background { TintedBackground(tint: tint) }
@@ -110,8 +88,111 @@ struct TodayView: View {
         .frame(maxWidth: .infinity)
     }
 
+    @ViewBuilder private var statusLine: some View {
+        if let status = model.status {
+            Label(status, systemImage: "arrow.triangle.2.circlepath")
+                .font(.footnote).foregroundStyle(.secondary)
+                .symbolEffect(.rotate, isActive: true)
+        } else if let message = model.message {
+            Label(message, systemImage: "info.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var authCard: some View {
+        Card {
+            Label("Pulso necesita leer tus datos de Salud", systemImage: "heart.text.square.fill")
+                .font(.headline)
+            Text("HRV, pulso, sueño, respiración, temperatura, pasos y entrenamientos. Los datos no salen de tu iPhone.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            if model.authSheetFailed {
+                Text("La ventana de permisos no se ha abierto. Dalos a mano: en Salud, toca tu foto › Privacidad › Apps › Pulso › Activar todo. Al volver, Pulso se recarga sola.")
+                    .font(.subheadline)
+                wideButton("Abrir Salud") { openURL(URL(string: "x-apple-health://")!) }
+            } else {
+                wideButton("Dar permiso a Salud") { model.requestAuthorization() }
+            }
+        }
+    }
+
+    private func wideButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.pink)
+    }
+
+    private func illnessCard(_ signals: [String]) -> some View {
+        Card {
+            Label("Tu cuerpo está luchando contra algo", systemImage: "cross.case.fill")
+                .font(.headline).foregroundStyle(.red)
+            Text("Varias constantes se salen de lo normal a la vez. Suele pasar antes de un resfriado o tras una sobrecarga: descansa y bebe agua.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            ForEach(signals, id: \.self) { s in
+                Label(s, systemImage: "exclamationmark.circle").font(.subheadline)
+            }
+        }
+    }
+
     private func section(_ title: String) -> some View {
         Text(title).font(.title3.weight(.bold)).padding(.top, 6)
+    }
+
+    // MARK: Ahora
+
+    private var nowCard: some View {
+        NavigationLink(value: Metric.energy) {
+            Card {
+                HStack(spacing: 16) {
+                    ZStack {
+                        RingView(progress: Double(day?.batteryNow ?? 0) / 100, color: Metric.energy.color(day), lineWidth: 9)
+                        VStack(spacing: 0) {
+                            Image(systemName: "bolt.fill").font(.caption).foregroundStyle(Metric.energy.color(day))
+                            Text(day?.batteryNow.map { "\($0)" } ?? "—")
+                                .font(.system(.title2, design: .rounded, weight: .bold))
+                        }
+                    }
+                    .frame(width: 78, height: 78)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Ahora").font(.headline)
+                            Spacer()
+                            if let live = model.live {
+                                Text(live.age).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text("Energía \(day?.batteryNow.map { Battery.label($0).lowercased() } ?? "sin datos")")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        HStack(spacing: 14) {
+                            liveStress
+                            if let hr = model.live?.heartRate {
+                                Label("\(Int(hr)) lpm", systemImage: "heart.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var liveStress: some View {
+        if let live = model.live, live.isFresh, let s = live.stress {
+            Label("Estrés \(s) · \(Stress.label(s))", systemImage: "waveform.path.ecg")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(stressColor(s))
+        } else if model.live?.moving == true {
+            Label("En movimiento", systemImage: "figure.walk")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
+        } else {
+            Label("Estrés: esperando pulso", systemImage: "waveform.path.ecg")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: Métricas
@@ -130,8 +211,38 @@ struct TodayView: View {
                 Divider().padding(.leading, 60)
                 NavigationLink(value: Metric.stress) {
                     MetricRow(metric: .stress, day: day,
-                              subtitle: day?.stress.map { Stress.label($0) } ?? "Aún sin lecturas en reposo",
+                              subtitle: day?.stress.map { "Media del día · \(Stress.label($0))" } ?? "Aún sin lecturas en reposo",
                               subtitleColor: day?.stress.map(stressColor) ?? .secondary)
+                }
+                Divider().padding(.leading, 60)
+                NavigationLink(value: Metric.energy) {
+                    MetricRow(metric: .energy, day: day,
+                              subtitle: day?.batteryNow.map { "Batería \(Battery.label($0).lowercased())" } ?? "Sin datos de hoy")
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var tonightCard: some View {
+        if let need = day?.tonightNeed {
+            NavigationLink(value: Metric.sleep) {
+                Card(title: "Esta noche", symbol: "moon.stars.fill") {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hours(need.total)).font(.system(.title2, design: .rounded, weight: .bold))
+                            Text("de sueño que necesitas").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if let bed = day?.recommendedBedtime {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(bed.formatted(date: .omitted, time: .shortened))
+                                    .font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(.indigo)
+                                Text("hora para acostarte").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    NeedBreakdown(need: need)
                 }
             }
             .buttonStyle(.plain)
@@ -139,7 +250,7 @@ struct TodayView: View {
     }
 
     private var vitals: some View {
-        HStack(spacing: 12) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
             let hrvNote = deltaNote(current: day?.hrv, baseline: day?.hrvBaseline, unit: "ms", higherIsBetter: true)
             StatTile(title: "HRV", value: day?.hrv.map { "\(Int($0))" } ?? "—", unit: "ms",
                      note: hrvNote?.0, noteColor: hrvNote?.1 ?? .secondary) {
@@ -150,16 +261,27 @@ struct TodayView: View {
                      note: rhrNote?.0, noteColor: rhrNote?.1 ?? .secondary) {
                 Sparkline(values: model.days.suffix(7).map(\.restingHR), color: .red)
             }
+            let rrNote = deltaNote(current: day?.respiratoryRate, baseline: day?.respiratoryRateBaseline, unit: "rpm",
+                                   higherIsBetter: false, decimals: true)
+            StatTile(title: "Respiración", value: day?.respiratoryRate.map { String(format: "%.1f", $0) } ?? "—", unit: "rpm",
+                     note: rrNote?.0, noteColor: rrNote?.1 ?? .secondary) {
+                Sparkline(values: model.days.suffix(7).map(\.respiratoryRate), color: .teal)
+            }
+            StatTile(title: "Temperatura", value: day?.wristTempDelta.map { String(format: "%+.1f", $0) } ?? "—", unit: "°C",
+                     note: day?.wristTempDelta.map { abs($0) < 0.5 ? "Normal" : "Fuera de lo normal" },
+                     noteColor: (day?.wristTempDelta ?? 0) >= 0.5 ? .orange : .secondary) {
+                Sparkline(values: model.days.suffix(7).map(\.wristTempDelta), color: .orange)
+            }
         }
     }
 
     private var stressCard: some View {
         NavigationLink(value: Metric.stress) {
             Card {
-                if let day, !day.stressByHour.isEmpty {
-                    StressBars(hours: day.stressByHour)
+                if let points = day?.stressTimeline, !points.isEmpty {
+                    StressTimeline(points: points)
                 } else {
-                    Text("Cuando el reloj registre tu pulso en reposo, aquí verás tu estrés hora a hora.")
+                    Text("Cuando el reloj registre tu pulso en reposo, aquí verás tu estrés cada 15 minutos.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -168,7 +290,7 @@ struct TodayView: View {
     }
 }
 
-// MARK: - Gráficos pequeños
+// MARK: - Piezas
 
 struct Sparkline: View {
     var values: [Double?]
@@ -189,25 +311,101 @@ struct Sparkline: View {
     }
 }
 
-struct StressBars: View {
-    var hours: [HourStress]
+/// Estrés cada 15 minutos a lo largo del día.
+struct StressTimeline: View {
+    var points: [TimePoint]
 
     var body: some View {
-        Chart(hours) { h in
-            BarMark(x: .value("Hora", h.hour), y: .value("Estrés", h.value), width: 8)
-                .foregroundStyle(stressColor(h.value).gradient)
+        Chart(points) { p in
+            BarMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Estrés", p.value), width: 3)
+                .foregroundStyle(stressColor(p.value).gradient)
                 .clipShape(.capsule)
         }
-        .chartXScale(domain: -0.5...23.5)
+        .chartXScale(domain: 0...24)
         .chartYScale(domain: 0...100)
         .chartYAxis {
             AxisMarks(values: [25, 50, 75]) { _ in AxisGridLine().foregroundStyle(.quaternary) }
         }
         .chartXAxis {
             AxisMarks(values: [0, 6, 12, 18]) { v in
-                AxisValueLabel { Text("\(v.as(Int.self) ?? 0) h").font(.caption2) }
+                AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0)) h").font(.caption2) }
             }
         }
         .frame(height: 130)
     }
+}
+
+/// Barras de base + esfuerzo + deuda − siestas.
+struct NeedBreakdown: View {
+    var need: SleepNeed
+
+    private struct Part {
+        var name: String
+        var seconds: TimeInterval
+        var color: Color
+    }
+
+    var body: some View {
+        let parts = [
+            Part(name: "Base", seconds: need.base, color: .indigo), Part(name: "Esfuerzo", seconds: need.strain, color: .blue),
+            Part(name: "Deuda", seconds: need.debt, color: .orange), Part(name: "Siesta", seconds: -need.naps, color: .green),
+        ].filter { $0.seconds != 0 }
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(parts.filter { $0.seconds > 0 }, id: \.name) { p in
+                        RoundedRectangle(cornerRadius: 3).fill(p.color)
+                            .frame(width: max(4, geo.size.width * p.seconds / max(need.base + need.strain + need.debt, 1) - 2))
+                    }
+                }
+            }
+            .frame(height: 8)
+            HStack(spacing: 12) {
+                ForEach(parts, id: \.name) { p in
+                    HStack(spacing: 4) {
+                        Circle().fill(p.color).frame(width: 6, height: 6)
+                        Text("\(p.name) \(p.seconds < 0 ? "−" : "")\(hours(abs(p.seconds)))").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Carga aguda (7 días) frente a crónica (28 días).
+struct LoadCard: View {
+    var load: TrainingLoad
+
+    var body: some View {
+        Card {
+            HStack(alignment: .firstTextBaseline) {
+                Text(load.label).font(.system(.title3, design: .rounded, weight: .bold)).foregroundStyle(color)
+                Spacer()
+                Text(String(format: "%.2f", load.ratio)).font(.system(.title3, design: .rounded, weight: .bold))
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    LinearGradient(colors: [.blue, .green, .green, .orange, .red], startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 8).clipShape(.capsule).opacity(0.8)
+                    Circle().fill(.white).frame(width: 16, height: 16)
+                        .shadow(radius: 2)
+                        .offset(x: geo.size.width * clamp01((load.ratio - 0.5) / 1.5) - 8)
+                }
+            }
+            .frame(height: 16)
+            Text("Esfuerzo medio de 7 días: \(String(format: "%.1f", load.acute)) · de 28 días: \(String(format: "%.1f", load.chronic)). Entre 0,8 y 1,3 mejoras sin riesgo.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var color: Color {
+        switch load.ratio {
+        case ..<0.8: .blue
+        case ..<1.3: .green
+        case ..<1.5: .orange
+        default: .red
+        }
+    }
+
+    private func clamp01(_ x: Double) -> Double { min(max(x, 0), 1) }
 }

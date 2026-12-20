@@ -8,6 +8,8 @@ enum LaunchOptions {
     static var demo: Bool { args.contains("-demo") }
     static var tab: Int { value(after: "-tab").flatMap(Int.init) ?? 0 }
     static var detail: Metric? { value(after: "-detail").flatMap(Metric.init(rawValue:)) }
+    /// Sección de Hoy a la que bajar: ahora, dia, noche, constantes, estres, carga o fin (`-bottom`).
+    static var scroll: String? { args.contains("-bottom") ? "fin" : value(after: "-scroll") }
 
     private static func value(after flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
@@ -30,9 +32,21 @@ struct PulsoApp: App {
             }
             .environmentObject(model)
             .task { await model.refresh() }
+            .task(id: scenePhase) {
+                while scenePhase == .active, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    await model.refreshLive()
+                }
+            }
             // Al volver de Salud (permisos dados a mano) se recarga solo.
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active, model.needsAuthorization { Task { await model.refresh() } }
+                guard phase == .active else { return }
+                Task {
+                    if model.needsAuthorization { await model.refresh() } else {
+                        await model.refreshLive(force: true)
+                        await model.backgroundRefresh()
+                    }
+                }
             }
             .healthDataAccessRequest(store: model.health.store, readTypes: model.health.readTypes,
                                      trigger: model.authTrigger) { result in
