@@ -1,0 +1,89 @@
+# Proyecto Xcode generado con XcodeGen en CI (no hay Mac).
+name: Pulso
+options:
+  bundleIdPrefix: es.saiid
+  deploymentTarget:
+    iOS: "26.0"
+    watchOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Se firma después con ldid; SideStore pone la firma definitiva.
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+
+targets:
+  Pulso:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Pulso
+        UILaunchScreen: {}
+        NSHealthShareUsageDescription: Pulso lee tu frecuencia cardiaca, HRV y sueño para calcular estrés y recuperación.
+        NSHealthUpdateUsageDescription: Pulso puede guardar sesiones de respiración en Salud.
+    entitlements:
+      path: App/Pulso.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.security.application-groups: [group.es.saiid.pulso]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: es.saiid.pulso
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: PulsoWidget
+      - target: PulsoWatch
+
+  PulsoWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Pulso
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/PulsoWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.es.saiid.pulso]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: es.saiid.pulso.widget
+
+  PulsoWatch:
+    type: application
+    platform: watchOS
+    sources: [Watch, Shared]
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Pulso
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: es.saiid.pulso
+        NSHealthShareUsageDescription: Pulso lee tu frecuencia cardiaca y HRV para medir el estrés.
+        NSHealthUpdateUsageDescription: Pulso puede guardar sesiones de respiración en Salud.
+    entitlements:
+      path: Watch/PulsoWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: es.saiid.pulso.watchkitapp
+
+schemes:
+  Pulso:
+    build:
+      targets:
+        Pulso: all
+        PulsoWidget: all
+        PulsoWatch: all

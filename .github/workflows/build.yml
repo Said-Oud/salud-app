@@ -1,0 +1,68 @@
+name: Compilar IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Herramientas
+        run: |
+          brew install xcodegen ldid
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+
+      - name: Generar proyecto
+        run: xcodegen generate
+
+      - name: Compilar
+        run: |
+          set -o pipefail
+          xcodebuild -project Pulso.xcodeproj -scheme Pulso -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build build | tail -n 60
+
+      - name: Firmar con ldid (los entitlements tienen que ir en el binario para que SideStore los vea)
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Pulso.app
+          find "$APP" -maxdepth 3 -name "*.app" -o -maxdepth 3 -name "*.appex" | sort
+          test -d "$APP/Watch/PulsoWatch.app" || { echo "Falta la app del reloj en Watch/"; exit 1; }
+          test -d "$APP/PlugIns/PulsoWidget.appex" || { echo "Falta el widget en PlugIns/"; exit 1; }
+          ldid -SWatch/PulsoWatch.entitlements "$APP/Watch/PulsoWatch.app/PulsoWatch"
+          ldid -SWidget/PulsoWidget.entitlements "$APP/PlugIns/PulsoWidget.appex/PulsoWidget"
+          ldid -SApp/Pulso.entitlements "$APP/Pulso"
+          for b in "$APP/Pulso" "$APP/PlugIns/PulsoWidget.appex/PulsoWidget" "$APP/Watch/PulsoWatch.app/PulsoWatch"; do
+            echo "== $b"; ldid -e "$b"
+          done
+          plutil -p "$APP/Watch/PulsoWatch.app/Info.plist" | grep -E "CFBundleIdentifier|WKCompanion|WKApplication"
+
+      - name: Empaquetar IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Pulso.app Payload/
+          zip -qry Pulso.ipa Payload
+          ls -lh Pulso.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulso-ipa
+          path: Pulso.ipa
+
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" Pulso.ipa \
+            --repo "${{ github.repository }}" \
+            --title "Pulso build ${{ github.run_number }}" \
+            --notes "Commit ${{ github.sha }}"
