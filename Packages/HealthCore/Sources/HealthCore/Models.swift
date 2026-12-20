@@ -20,6 +20,8 @@ public struct SleepSummary: Codable, Equatable, Sendable {
     public var rem: TimeInterval
     public var core: TimeInterval
     public var awake: TimeInterval
+    /// Tramos de cada fase, para dibujar el hipnograma.
+    public var stages: [SleepStage]?
 
     public init(start: Date, end: Date, inBed: TimeInterval, asleep: TimeInterval,
                 deep: TimeInterval = 0, rem: TimeInterval = 0, core: TimeInterval = 0, awake: TimeInterval = 0) {
@@ -35,6 +37,23 @@ public struct SleepSummary: Codable, Equatable, Sendable {
 
     public var hasStages: Bool { deep + rem + core > 0 }
     public var asleepHours: Double { asleep / 3600 }
+}
+
+/// Tramo de una fase de sueño.
+public struct SleepStage: Codable, Equatable, Sendable, Identifiable {
+    public enum Kind: Int, Codable, Sendable, CaseIterable {
+        case awake = 0, rem = 1, core = 2, deep = 3
+        public var name: String { ["Despierto", "REM", "Ligero", "Profundo"][rawValue] }
+    }
+    public var start: Date
+    public var end: Date
+    public var kind: Kind
+    public var id: Date { start }
+    public init(start: Date, end: Date, kind: Kind) {
+        self.start = start
+        self.end = end
+        self.kind = kind
+    }
 }
 
 /// Intervalo de entrenamiento (se excluye del cálculo de estrés).
@@ -93,6 +112,20 @@ public struct DayScores: Codable, Equatable, Sendable, Identifiable {
     public var load: TrainingLoad?
     public var illnessSignals: [String]?
 
+    // v3
+    public var vo2max: Double?
+    public var steps: Double?
+    public var activeEnergy: Double?
+    /// Regularidad de horarios de las últimas 4 noches (0–100).
+    public var sleepConsistency: Int?
+    public var healthspan: Healthspan?
+    /// Pulso medio cada 5 minutos (solo hoy y ayer, para la gráfica).
+    public var heartRate5m: [TimePoint]?
+    /// Minutos de entrenamiento de fuerza.
+    public var strengthMinutes: Double?
+    /// Otros datos diarios de Salud (luz del día, peso, grasa, ejercicio…), por identificador.
+    public var extras: [String: Double]?
+
     public var id: Date { date }
     /// Último valor de la batería del día.
     public var batteryNow: Int? { battery?.last?.value }
@@ -134,6 +167,12 @@ public struct DayInput: Sendable {
     public var wristTemp: Double?
     /// Siestas del día (segundos).
     public var naps: TimeInterval = 0
+    public var vo2max: Double?
+    /// Pasos y kcal activas del día completo.
+    public var steps: Double?
+    public var activeEnergy: Double?
+    /// Otros datos diarios de Salud, por identificador (p. ej. "bodyFatPercentage" en %).
+    public var extras: [String: Double] = [:]
 
     public init(date: Date, hrv: Double? = nil, restingHR: Double? = nil, sleep: SleepSummary? = nil,
                 heartRate: [Sample] = [], hrvSamples: [Sample] = [], stepsByHour: [Int: Double] = [:],
@@ -150,9 +189,15 @@ public struct DayInput: Sendable {
 }
 
 /// Ajustes del usuario que afectan a los cálculos.
+public enum Sex: String, Codable, Sendable, CaseIterable {
+    case male, female
+    public var name: String { self == .male ? "Hombre" : "Mujer" }
+}
+
 public struct Profile: Codable, Equatable, Sendable {
     public var age: Int
     public var sleepNeedHours: Double
+    public var sex: Sex?
     public init(age: Int = 30, sleepNeedHours: Double = 8) {
         self.age = age
         self.sleepNeedHours = sleepNeedHours

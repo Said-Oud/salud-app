@@ -5,7 +5,7 @@ import HealthCore
 struct TodayView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openURL) private var openURL
-    @State private var path: [Metric] = LaunchOptions.detail.map { [$0] } ?? []
+    @State private var path: [Route] = LaunchOptions.route.map { [$0] } ?? []
 
     private var day: DayScores? { model.today }
     private var tint: Color { Metric.recovery.color(day) == .gray ? .blue : Metric.recovery.color(day) }
@@ -20,8 +20,10 @@ struct TodayView: View {
                         statusLine
                         if let signals = day?.illnessSignals, !signals.isEmpty { illnessCard(signals) }
                         nowCard.id("ahora")
+                        QuickActions()
                         section("Tu día").id("dia")
                         metricsCard
+                        ActivityCard(day: day)
                         tonightCard.id("noche")
                         section("Constantes de anoche").id("constantes")
                         vitals
@@ -31,6 +33,19 @@ struct TodayView: View {
                             section("Carga de entrenamiento").id("carga")
                             LoadCard(load: load)
                         }
+                        section("Longevidad").id("edad")
+                        HealthspanCard(healthspan: day?.healthspan)
+                        NavigationLink(value: Route.healthData) {
+                            Card {
+                                HStack {
+                                    Label("Todos tus datos de Salud", systemImage: "list.bullet.rectangle.portrait")
+                                        .font(.headline)
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
                         Color.clear.frame(height: 1).id("fin")
                     }
                     .padding(.horizontal, 20)
@@ -50,7 +65,15 @@ struct TodayView: View {
                 return s.prefix(1).uppercased() + s.dropFirst()
             } ?? "Hoy")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Metric.self) { MetricDetailView(metric: $0) }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .metric(let m): MetricDetailView(metric: m)
+                case .healthspan: HealthspanView()
+                case .journal: JournalView()
+                case .breathe: BreatheView()
+                case .healthData: HealthDataView()
+                }
+            }
             .refreshable { await model.refresh() }
         }
     }
@@ -59,7 +82,7 @@ struct TodayView: View {
 
     private var hero: some View {
         VStack(spacing: 14) {
-            NavigationLink(value: Metric.recovery) {
+            NavigationLink(value: Route.metric(.recovery)) {
                 ArcGauge(progress: Double(day?.recovery ?? 0) / 100,
                          color: tint,
                          value: day?.recovery.map { "\($0)%" } ?? "—",
@@ -142,7 +165,7 @@ struct TodayView: View {
     // MARK: Ahora
 
     private var nowCard: some View {
-        NavigationLink(value: Metric.energy) {
+        NavigationLink(value: Route.metric(.energy)) {
             Card {
                 HStack(spacing: 16) {
                     ZStack {
@@ -200,22 +223,22 @@ struct TodayView: View {
     private var metricsCard: some View {
         Card {
             VStack(spacing: 4) {
-                NavigationLink(value: Metric.sleep) {
+                NavigationLink(value: Route.metric(.sleep)) {
                     MetricRow(metric: .sleep, day: day,
                               subtitle: day?.sleep.map { "\(hours($0.asleep)) · \(Copy.sleepQuality(day?.sleepScore))" } ?? "Sin datos de anoche")
                 }
                 Divider().padding(.leading, 60)
-                NavigationLink(value: Metric.strain) {
+                NavigationLink(value: Route.metric(.strain)) {
                     MetricRow(metric: .strain, day: day, subtitle: "Objetivo de hoy \(Copy.targetStrain(day?.recovery))")
                 }
                 Divider().padding(.leading, 60)
-                NavigationLink(value: Metric.stress) {
+                NavigationLink(value: Route.metric(.stress)) {
                     MetricRow(metric: .stress, day: day,
                               subtitle: day?.stress.map { "Media del día · \(Stress.label($0))" } ?? "Aún sin lecturas en reposo",
                               subtitleColor: day?.stress.map(stressColor) ?? .secondary)
                 }
                 Divider().padding(.leading, 60)
-                NavigationLink(value: Metric.energy) {
+                NavigationLink(value: Route.metric(.energy)) {
                     MetricRow(metric: .energy, day: day,
                               subtitle: day?.batteryNow.map { "Batería \(Battery.label($0).lowercased())" } ?? "Sin datos de hoy")
                 }
@@ -226,7 +249,7 @@ struct TodayView: View {
 
     @ViewBuilder private var tonightCard: some View {
         if let need = day?.tonightNeed {
-            NavigationLink(value: Metric.sleep) {
+            NavigationLink(value: Route.metric(.sleep)) {
                 Card(title: "Esta noche", symbol: "moon.stars.fill") {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -276,7 +299,7 @@ struct TodayView: View {
     }
 
     private var stressCard: some View {
-        NavigationLink(value: Metric.stress) {
+        NavigationLink(value: Route.metric(.stress)) {
             Card {
                 if let points = day?.stressTimeline, !points.isEmpty {
                     StressTimeline(points: points)

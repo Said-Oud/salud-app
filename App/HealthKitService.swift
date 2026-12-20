@@ -12,7 +12,9 @@ final class HealthKitService {
 
     static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
 
-    let readTypes: Set<HKObjectType> = [
+    var readTypes: Set<HKObjectType> { Self.baseTypes.union(HealthExtra.allCases.map(\.objectType)) }
+
+    private static let baseTypes: Set<HKObjectType> = [
         HKQuantityType(.heartRateVariabilitySDNN),
         HKQuantityType(.restingHeartRate),
         HKQuantityType(.heartRate),
@@ -21,6 +23,9 @@ final class HealthKitService {
         HKQuantityType(.oxygenSaturation),
         HKQuantityType(.appleSleepingWristTemperature),
         HKQuantityType(.activeEnergyBurned),
+        HKQuantityType(.vo2Max),
+        HKCharacteristicType(.biologicalSex),
+        HKCharacteristicType(.dateOfBirth),
         HKCategoryType(.sleepAnalysis),
         HKSeriesType.heartbeat(),
         HKObjectType.workoutType(),
@@ -34,7 +39,22 @@ final class HealthKitService {
 
     // MARK: Carga de días
 
-    func loadInputs(days: Int = 60) async throws -> [DayInput] {
+    /// Edad y sexo de la ficha médica de Salud, si están puestos.
+    func characteristics() -> (age: Int?, sex: Sex?) {
+        var age: Int?
+        if let birth = try? store.dateOfBirthComponents(), let date = calendar.date(from: birth) {
+            age = calendar.dateComponents([.year], from: date, to: .now).year
+        }
+        var sex: Sex?
+        switch (try? store.biologicalSex())?.biologicalSex {
+        case .male: sex = .male
+        case .female: sex = .female
+        default: sex = nil
+        }
+        return (age, sex)
+    }
+
+    func loadInputs(days: Int = 90) async throws -> [DayInput] {
         let today = calendar.startOfDay(for: .now)
         guard let start = calendar.date(byAdding: .day, value: -days, to: today) else { return [] }
         let end = Date.now
@@ -51,6 +71,10 @@ final class HealthKitService {
         async let sleepQ = sleep(from: start - 86400, to: end)
         async let workoutQ = workouts(from: start, to: end)
         async let stepsQ = quarterSteps(from: start, to: end)
+        async let dailyStepsQ = dailySums(.stepCount, unit: .count(), from: start, to: end)
+        async let energyQ = dailySums(.activeEnergyBurned, unit: .kilocalorie(), from: start, to: end)
+        async let extrasQ = loadExtras(from: start, to: end)
+        async let vo2Q = quantity(.vo2Max, unit: HKUnit(from: "ml/kg*min"), from: start - 180 * 86400, to: end)
 
         let hrv = preferWatch(try await hrvQ)
         let rhr = preferWatch(try await rhrQ)
@@ -61,6 +85,10 @@ final class HealthKitService {
         let sleepAll = try await sleepQ
         let workoutList = (try? await workoutQ) ?? []
         let steps = (try? await stepsQ) ?? [:]
+        let dailySteps = (try? await dailyStepsQ) ?? [:]
+        let energy = (try? await energyQ) ?? [:]
+        let vo2 = (try? await vo2Q) ?? []
+        let extras = await extrasQ
         healthLog.notice("Salud leída en \(String(describing: ContinuousClock.now - clock), privacy: .public): HRV \(hrv.count) FCr \(rhr.count) FC5m \(hr.count) sueño \(sleepAll.count) entrenos \(workoutList.count)")
 
         var inputs: [DayInput] = []
@@ -87,6 +115,10 @@ final class HealthKitService {
             input.stepsByQuarter = steps[day] ?? [:]
             input.workoutInfos = workoutList.filter { $0.end >= day && $0.start < next }
             input.naps = naps(on: day, samples: sleepAll)
+            input.extras = extras[day] ?? [:]
+            input.steps = dailySteps[day]
+            input.activeEnergy = energy[day]
+            input.vo2max = vo2.last { $0.startDate < next }?.value
             inputs.append(input)
             day = next
         }
@@ -194,6 +226,23 @@ final class HealthKitService {
         return result
     }
 
+    /// Suma de cada día completo.
+    private func dailySums(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async throws -> [Date: Double] {
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(id), predicate: predicate),
+            options: .cumulativeSum,
+            anchorDate: calendar.startOfDay(for: from),
+            intervalComponents: DateComponents(day: 1)
+        )
+        let collection = try await descriptor.result(for: store)
+        var result: [Date: Double] = [:]
+        collection.enumerateStatistics(from: from, to: to) { stats, _ in
+            if let sum = stats.sumQuantity()?.doubleValue(for: unit) { result[self.calendar.startOfDay(for: stats.startDate)] = sum }
+        }
+        return result
+    }
+
     private func sleep(from: Date, to: Date) async throws -> [HKCategorySample] {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
         let descriptor = HKSampleQueryDescriptor(
@@ -296,6 +345,17 @@ final class HealthKitService {
     private func summarize(_ samples: [HKCategorySample]) -> SleepSummary? {
         var inBed = 0.0, asleep = 0.0, deep = 0.0, rem = 0.0, core = 0.0, awake = 0.0
         var asleepStart: Date?, asleepEnd: Date?
+        var stages: [SleepStage] = []
+        for s in samples {
+            let kind: SleepStage.Kind? = switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
+            case .awake: .awake
+            case .asleepREM: .rem
+            case .asleepCore, .asleepUnspecified: .core
+            case .asleepDeep: .deep
+            default: nil
+            }
+            if let kind { stages.append(SleepStage(start: s.startDate, end: s.endDate, kind: kind)) }
+        }
         for s in samples {
             let d = s.endDate.timeIntervalSince(s.startDate)
             switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
@@ -313,8 +373,10 @@ final class HealthKitService {
             }
         }
         guard asleep > 30 * 60, let asleepStart, let asleepEnd else { return nil }
-        return SleepSummary(start: asleepStart, end: asleepEnd, inBed: max(inBed, asleep + awake),
-                            asleep: asleep, deep: deep, rem: rem, core: core, awake: awake)
+        var summary = SleepSummary(start: asleepStart, end: asleepEnd, inBed: max(inBed, asleep + awake),
+                                   asleep: asleep, deep: deep, rem: rem, core: core, awake: awake)
+        summary.stages = stages.sorted { $0.start < $1.start }
+        return summary
     }
 
     private func mean(_ values: [Double]) -> Double? {

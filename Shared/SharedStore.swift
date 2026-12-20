@@ -41,6 +41,22 @@ enum SharedStore {
     }
 
     private static let liveKey = "live.v1"
+    private static let journalKey = "journal.v1"
+
+    /// Diario de hábitos: etiquetas de cada día (clave: inicio del día en segundos).
+    static var journal: [Date: Set<String>] {
+        get {
+            guard let raw = defaults.dictionary(forKey: journalKey) as? [String: [String]] else { return [:] }
+            var result: [Date: Set<String>] = [:]
+            for (k, v) in raw { if let t = Double(k) { result[Date(timeIntervalSince1970: t)] = Set(v) } }
+            return result
+        }
+        set {
+            var raw: [String: [String]] = [:]
+            for (d, v) in newValue where !v.isEmpty { raw[String(Int(d.timeIntervalSince1970))] = v.sorted() }
+            defaults.set(raw, forKey: journalKey)
+        }
+    }
 
     static var live: LiveState? {
         get { defaults.data(forKey: liveKey).flatMap { try? JSONDecoder().decode(LiveState.self, from: $0) } }

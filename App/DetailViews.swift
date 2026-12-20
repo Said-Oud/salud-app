@@ -93,6 +93,11 @@ struct GenericDetailView: View {
     // MARK: Esfuerzo
 
     @ViewBuilder private var strainContent: some View {
+        if let hr = day?.heartRate5m, hr.count > 12 {
+            Card(title: "Pulso de hoy", symbol: "heart.text.square") {
+                HeartRateDayChart(points: hr, restingHR: day?.restingHR ?? 60, maxHR: model.profile.maxHR)
+            }
+        }
         if let zones = day?.zoneMinutes, zones.reduce(0, +) > 0 {
             Card(title: "Tiempo por zonas", symbol: "heart.circle") {
                 ZoneBars(minutes: zones)
@@ -139,6 +144,16 @@ struct GenericDetailView: View {
         if let points = day?.stressTimeline, !points.isEmpty {
             Card(title: "Cada 15 minutos", symbol: "clock") { StressTimeline(points: points) }
         }
+        NavigationLink(value: Route.breathe) {
+            Card {
+                HStack {
+                    Label("Bajar el estrés: respiración guiada", systemImage: "wind").font(.headline).foregroundStyle(.teal)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
         if let minutes = day?.stressMinutes {
             LazyVGrid(columns: twoColumns, spacing: 12) {
                 ForEach(Array(zip(["Relajado", "Normal", "Medio", "Alto"], [Color.teal, .green, .orange, .red]).enumerated()), id: \.offset) { i, item in
@@ -250,6 +265,16 @@ struct SleepDetailView: View {
                         StatTile(title: "Respiración", value: day?.respiratoryRate.map { String(format: "%.1f", $0) } ?? "—", unit: "rpm")
                     }
 
+                    if let stages = sleep.stages, stages.count > 2 {
+                        Card(title: "Hipnograma", symbol: "chart.bar.xaxis") {
+                            Hypnogram(stages: stages)
+                        }
+                    }
+                    if let c = day?.sleepConsistency {
+                        StatTile(title: "Regularidad (4 noches)", value: "\(c)", unit: "%",
+                                 note: c >= 80 ? "Horario muy constante" : (c >= 60 ? "Algo irregular" : "Horario irregular"),
+                                 noteColor: c >= 80 ? .green : .orange)
+                    }
                     if sleep.hasStages {
                         Text("Fases").font(.title3.weight(.bold)).padding(.top, 6)
                         LazyVGrid(columns: twoColumns, spacing: 12) {
@@ -305,6 +330,114 @@ struct SleepDetailView: View {
         let share = total > 0 ? seconds / total : 0
         return StatTile(title: name, value: hours(seconds), note: "\(Int(share * 100)) %", noteColor: color) {
             RingView(progress: share, color: color, lineWidth: 4).frame(width: 26, height: 26)
+        }
+    }
+}
+
+/// Fases de la noche en el tiempo, como en la app Salud.
+struct Hypnogram: View {
+    var stages: [SleepStage]
+    private let order = ["Despierto", "REM", "Ligero", "Profundo"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Chart(stages) { s in
+                RectangleMark(xStart: .value("Inicio", s.start), xEnd: .value("Fin", s.end),
+                              y: .value("Fase", s.kind.name), height: .ratio(0.8))
+                    .foregroundStyle(by: .value("Fase", s.kind.name))
+                    .clipShape(.rect(cornerRadius: 3))
+            }
+            .chartForegroundStyleScale(domain: order, range: [Color.orange, .cyan, .blue, .indigo])
+            .chartYScale(domain: order)
+            .chartLegend(.hidden)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .hour, count: 2)) { _ in
+                    AxisGridLine().foregroundStyle(.quaternary)
+                    AxisValueLabel(format: .dateTime.hour())
+                }
+            }
+            .frame(height: 170)
+            if let first = stages.first?.start, let last = stages.last?.end {
+                HStack {
+                    Text(first.formatted(date: .omitted, time: .shortened))
+                    Spacer()
+                    Text(last.formatted(date: .omitted, time: .shortened))
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Pulso del día cada 5 minutos sobre las bandas de las zonas.
+struct HeartRateDayChart: View {
+    var points: [TimePoint]
+    var restingHR: Double
+    var maxHR: Double
+
+    private struct Zone: Identifiable {
+        var id: Int
+        var low: Double
+        var high: Double
+        var color: Color
+    }
+
+    private var zones: [Zone] {
+        let r = maxHR - restingHR
+        let colors: [Color] = [.gray, .blue, .green, .orange, .red]
+        return (0..<5).map { i in
+            Zone(id: i + 1, low: restingHR + r * (0.5 + Double(i) * 0.1), high: restingHR + r * (0.6 + Double(i) * 0.1), color: colors[i])
+        }
+    }
+
+    var body: some View {
+        let top = Double(points.map(\.value).max() ?? 120) + 8
+        let bottom = max(30, Double(points.map(\.value).min() ?? 50) - 8)
+        let peak = points.max { $0.value < $1.value }
+        VStack(alignment: .leading, spacing: 8) {
+            Chart {
+                ForEach(zones.filter { $0.low < top }) { z in
+                    RectangleMark(xStart: .value("Desde", 0), xEnd: .value("Hasta", 24),
+                                  yStart: .value("Bajo", z.low), yEnd: .value("Alto", min(z.high, top)))
+                        .foregroundStyle(z.color.opacity(0.10))
+                }
+                ForEach(points) { p in
+                    LineMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Pulso", p.value))
+                        .foregroundStyle(.red.gradient)
+                        .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .interpolationMethod(.monotone)
+                }
+                if let peak {
+                    PointMark(x: .value("Hora", Double(peak.minute) / 60), y: .value("Pulso", peak.value))
+                        .foregroundStyle(.red)
+                        .annotation(position: .top) {
+                            Text("\(peak.value)").font(.caption2.weight(.bold)).foregroundStyle(.red)
+                        }
+                }
+            }
+            .chartXScale(domain: 0...24)
+            .chartYScale(domain: bottom...top)
+            .chartXAxis {
+                AxisMarks(values: [0, 6, 12, 18, 24]) { v in
+                    AxisGridLine().foregroundStyle(.quaternary)
+                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0)) h").font(.caption2) }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in
+                    AxisGridLine().foregroundStyle(.quaternary)
+                    AxisValueLabel()
+                }
+            }
+            .frame(height: 180)
+            HStack(spacing: 10) {
+                ForEach(zones) { z in
+                    HStack(spacing: 3) {
+                        RoundedRectangle(cornerRadius: 2).fill(z.color.opacity(0.6)).frame(width: 10, height: 10)
+                        Text("Z\(z.id) \(Int(z.low))").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
     }
 }

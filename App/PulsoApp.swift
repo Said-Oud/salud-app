@@ -8,12 +8,33 @@ enum LaunchOptions {
     static var demo: Bool { args.contains("-demo") }
     static var tab: Int { value(after: "-tab").flatMap(Int.init) ?? 0 }
     static var detail: Metric? { value(after: "-detail").flatMap(Metric.init(rawValue:)) }
+    /// Pantalla abierta al arrancar: una métrica o `edad`, `diario`, `respira`, `salud`.
+    static var route: Route? {
+        guard let v = value(after: "-detail") else { return nil }
+        if let m = Metric(rawValue: v) { return .metric(m) }
+        return Route(rawValue: v)
+    }
     /// Sección de Hoy a la que bajar: ahora, dia, noche, constantes, estres, carga o fin (`-bottom`).
     static var scroll: String? { args.contains("-bottom") ? "fin" : value(after: "-scroll") }
 
-    private static func value(after flag: String) -> String? {
+    static func value(after flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
         return args[i + 1]
+    }
+}
+
+/// Pantallas a las que se navega desde Hoy.
+enum Route: Hashable {
+    case metric(Metric), healthspan, journal, breathe, healthData
+
+    init?(rawValue: String) {
+        switch rawValue {
+        case "edad": self = .healthspan
+        case "diario": self = .journal
+        case "respira": self = .breathe
+        case "salud": self = .healthData
+        default: return nil
+        }
     }
 }
 

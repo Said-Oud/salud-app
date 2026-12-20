@@ -365,6 +365,22 @@ public enum Battery {
 // MARK: - Cálculo de toda la serie
 
 public enum ScoreEngine {
+    /// Media de pulso cada 5 minutos del día, para dibujarla.
+    static func fiveMinute(_ heartRate: [Sample], day: Date) -> [TimePoint] {
+        var buckets: [Int: (Double, Int)] = [:]
+        for s in heartRate {
+            let minute = Int(s.date.timeIntervalSince(day) / 60)
+            guard (0..<1440).contains(minute) else { continue }
+            let b = minute / 5 * 5
+            let current = buckets[b] ?? (0, 0)
+            buckets[b] = (current.0 + s.value, current.1 + 1)
+        }
+        return buckets.keys.sorted().map { k in
+            let v = buckets[k]!
+            return TimePoint(minute: k, value: Int((v.0 / Double(v.1)).rounded()))
+        }
+    }
+
     /// Calcula los días en orden; cada día usa como línea base los 60 días anteriores.
     public static func compute(_ inputs: [DayInput], profile: Profile, now: Date = Date()) -> [DayScores] {
         let sorted = inputs.sorted { $0.date < $1.date }
@@ -468,7 +484,18 @@ public enum ScoreEngine {
             day.illnessSignals = Recovery.illnessSignals(hrv: input.hrv, restingHR: input.restingHR, hrvHistory: hrvHistory,
                                                          restingHRHistory: rhrHistory, extras: extras)
             day.tonightNeed = tonight
+            day.vo2max = input.vo2max ?? previous?.vo2max
+            day.steps = input.steps ?? (steps.isEmpty ? nil : steps.values.reduce(0, +))
+            day.activeEnergy = input.activeEnergy
+            day.extras = input.extras.isEmpty ? nil : input.extras
+            day.strengthMinutes = workouts.filter { $0.name == "Fuerza" }
+                .map { $0.end.timeIntervalSince($0.start) / 60 }.reduce(0, +)
+            day.sleepConsistency = SleepConsistency.score(results.suffix(3).compactMap(\.sleep) + [input.sleep].compactMap { $0 })
+            if i >= sorted.count - 2 { day.heartRate5m = fiveMinute(input.heartRate, day: input.date) }
             results.append(day)
+        }
+        if !results.isEmpty {
+            results[results.count - 1].healthspan = Longevity.healthspan(age: profile.age, sex: profile.sex, days: results)
         }
         return results
     }

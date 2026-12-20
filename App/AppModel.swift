@@ -9,6 +9,7 @@ import HealthCore
 final class AppModel: ObservableObject {
     @Published var days: [DayScores] = SharedStore.loadDays()
     @Published var live: LiveState? = SharedStore.live
+    @Published var journal: [Date: Set<String>] = SharedStore.journal
     @Published var isLoading = false
     /// Paso en curso mientras carga ("Comprobando permisos…", "Leyendo Salud…").
     @Published var status: String?
@@ -32,6 +33,23 @@ final class AppModel: ObservableObject {
     private var observing = false
     private var lastRefresh = Date.distantPast
     private var lastLive = Date.distantPast
+
+    /// Diario que se muestra: el real o, en modo demo, uno inventado coherente con los datos.
+    var journalEntries: [Date: Set<String>] { demoMode ? DemoData.journal(days) : journal }
+
+    var journalImpact: [JournalImpact] {
+        var recovery: [Date: Int] = [:]
+        for d in days { if let r = d.recovery { recovery[d.date] = r } }
+        return Journal.impact(entries: journalEntries, recovery: recovery)
+    }
+
+    func toggle(_ tag: String, on day: Date) {
+        let d = Calendar.current.startOfDay(for: day)
+        var set = journal[d] ?? []
+        if set.contains(tag) { set.remove(tag) } else { set.insert(tag) }
+        journal[d] = set
+        SharedStore.journal = journal
+    }
 
     var today: DayScores? { days.last }
     var yesterday: DayScores? { days.dropLast().last }
@@ -77,6 +95,10 @@ final class AppModel: ObservableObject {
             }
             needsAuthorization = false
             authSheetFailed = false
+            // Edad y sexo de la ficha médica de Salud, si están puestos.
+            let ch = health.characteristics()
+            if let age = ch.age, age != profile.age { profile.age = age }
+            if let sex = ch.sex, sex != profile.sex { profile.sex = sex }
             status = "Leyendo tus datos de Salud…"
             let inputs = try await health.loadInputs()
             status = "Calculando…"
@@ -185,6 +207,31 @@ enum DemoData {
             input.wristTemp = 34.6 + Double.random(in: -0.2...0.2, using: &rng)
             input.rmssd = offset < 7 ? hrv * 1.15 : nil
             input.naps = offset % 9 == 3 ? 1500 : 0
+            input.steps = Double.random(in: 5500...12500, using: &rng)
+            input.activeEnergy = Double.random(in: 350...850, using: &rng)
+            input.vo2max = 44 + Double(60 - offset) * 0.03
+            input.extras = [
+                "timeInDaylight": Double.random(in: 15...95, using: &rng),
+                "appleExerciseTime": trains ? Double.random(in: 50...75, using: &rng) : Double.random(in: 5...25, using: &rng),
+                "appleStandTime": Double.random(in: 120...260, using: &rng),
+                "distanceWalkingRunning": Double.random(in: 4...11, using: &rng),
+                "flightsClimbed": Double(Int.random(in: 2...14, using: &rng)),
+                "basalEnergyBurned": Double.random(in: 1650...1750, using: &rng),
+                "walkingHeartRateAverage": Double.random(in: 92...102, using: &rng),
+                "heartRateRecoveryOneMinute": Double.random(in: 24...32, using: &rng),
+                "bodyMass": 76.5 - Double(60 - offset) * 0.02,
+                "bodyFatPercentage": 17.8 - Double(60 - offset) * 0.01,
+                "leanBodyMass": 62.8,
+                "mindfulMinutes": offset % 3 == 0 ? 10 : 0,
+                "sleepingBreathingDisturbances": Double.random(in: 1...4, using: &rng),
+                "environmentalAudioExposure": Double.random(in: 58...72, using: &rng),
+                "headphoneAudioExposure": Double.random(in: 60...76, using: &rng),
+                "dietaryCaffeine": Double.random(in: 80...240, using: &rng),
+                "dietaryWater": Double.random(in: 1200...2400, using: &rng),
+                "walkingSpeed": Double.random(in: 4.8...5.6, using: &rng),
+                "walkingSteadiness": 98,
+            ]
+            input.sleep?.stages = stages(from: sleep.start, to: sleep.end, rng: &rng)
             if trains {
                 input.workoutInfos = [WorkoutInfo(start: day + 18 * 3600, end: day + 19 * 3600,
                                                   name: offset % 4 == 0 ? "Carrera" : "Fuerza",
@@ -192,6 +239,45 @@ enum DemoData {
             }
             return input
         }
+    }
+}
+
+extension DemoData {
+    /// Ciclos de ~90 min: más profundo al principio de la noche y más REM al final.
+    static func stages(from start: Date, to end: Date, rng: inout SeededRandom) -> [SleepStage] {
+        var result: [SleepStage] = []
+        var t = start
+        var cycle = 0
+        while t < end {
+            let deep = max(5, 28 - cycle * 7), rem = 10 + cycle * 6
+            let plan: [(SleepStage.Kind, Int)] = [(.core, 25), (.deep, deep), (.core, 15), (.rem, rem)]
+                + (Bool.random(using: &rng) ? [(.awake, 4)] : [])
+            for (kind, minutes) in plan where t < end {
+                let next = min(end, t.addingTimeInterval(Double(minutes + Int.random(in: -3...3, using: &rng)) * 60))
+                result.append(SleepStage(start: t, end: next, kind: kind))
+                t = next
+            }
+            cycle += 1
+        }
+        return result
+    }
+
+    /// Diario inventado: los días con alcohol o pantallas suelen ir antes de recuperaciones bajas.
+    static func journal(_ days: [DayScores]) -> [Date: Set<String>] {
+        var rng = SeededRandom(seed: 7)
+        var result: [Date: Set<String>] = [:]
+        for (d, next) in zip(days, days.dropFirst()).suffix(40) {
+            guard let r = next.recovery else { continue }
+            var tags: Set<String> = []
+            if r < 55, Double.random(in: 0...1, using: &rng) < 0.7 { tags.insert("Alcohol") }
+            if r < 60, Double.random(in: 0...1, using: &rng) < 0.6 { tags.insert("Pantallas en la cama") }
+            if r > 62, Double.random(in: 0...1, using: &rng) < 0.7 { tags.insert("Meditación") }
+            if r > 58, Double.random(in: 0...1, using: &rng) < 0.5 { tags.insert("Lectura antes de dormir") }
+            if Double.random(in: 0...1, using: &rng) < 0.4 { tags.insert("Cafeína por la tarde") }
+            if tags.isEmpty { tags.insert("Luz solar por la mañana") }
+            result[d.date] = tags
+        }
+        return result
     }
 }
 

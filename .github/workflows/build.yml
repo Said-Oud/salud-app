@@ -135,6 +135,12 @@ jobs:
           shot 05-esfuerzo light -detail strain
           shot 06-tendencias light -tab 1
           shot 07-ajustes light -tab 2
+          shot 09-edad light -detail edad
+          shot 10-diario light -detail diario
+          shot 11-respira light -detail respira
+          shot 12-datos-salud light -detail salud
+          shot 06b-tendencias-hrv light -tab 1 -series HRV
+          shot 01e-hoy-edad light -tab 0 -scroll edad
           shot 08-hoy-oscuro dark -tab 0
           shot 08b-hoy-oscuro-abajo dark -tab 0 -bottom
           ls -la capturas
