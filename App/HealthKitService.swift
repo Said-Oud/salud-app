@@ -1,6 +1,9 @@
 import Foundation
 import HealthKit
 import HealthCore
+import os
+
+let healthLog = Logger(subsystem: "es.saiid.pulso", category: "health")
 
 /// Lee de Salud y prepara los datos de cada día para HealthCore.
 final class HealthKitService {
@@ -35,17 +38,20 @@ final class HealthKitService {
 
         async let hrvSamples = quantity(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), from: start.addingTimeInterval(-86400), to: end)
         async let rhrSamples = quantity(.restingHeartRate, unit: .count().unitDivided(by: .minute()), from: start, to: end)
-        async let hrSamples = quantity(.heartRate, unit: .count().unitDivided(by: .minute()), from: detailStart, to: end)
+        // FC como media cada 5 minutos: con el Watch puede haber cientos de miles de lecturas
+        async let hrSamples = averages(.heartRate, unit: .count().unitDivided(by: .minute()), from: detailStart, to: end)
         async let sleepSamples = sleep(from: start.addingTimeInterval(-86400), to: end)
         async let workouts = workouts(from: detailStart, to: end)
         async let steps = hourlySteps(from: detailStart, to: end)
 
+        let clock = ContinuousClock.now
         let hrv = preferWatch(try await hrvSamples)
         let rhr = preferWatch(try await rhrSamples)
-        let hr = preferWatch(try await hrSamples)
+        let hr = try await hrSamples
         let sleepAll = try await sleepSamples
         let workoutIntervals = try await workouts
         let stepsByHour = try await steps
+        healthLog.notice("Salud leída en \(String(describing: ContinuousClock.now - clock), privacy: .public): HRV \(hrv.count) FCr \(rhr.count) FC5m \(hr.count) sueño \(sleepAll.count) entrenos \(workoutIntervals.count)")
 
         var inputs: [DayInput] = []
         var day = start
@@ -91,6 +97,25 @@ final class HealthKitService {
         return try await descriptor.result(for: store).map {
             Q(startDate: $0.startDate, value: $0.quantity.doubleValue(for: unit), isWatch: Self.isWatch($0))
         }
+    }
+
+    /// Media de cada intervalo de 5 minutos.
+    private func averages(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async throws -> [Q] {
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(id), predicate: predicate),
+            options: .discreteAverage,
+            anchorDate: calendar.startOfDay(for: from),
+            intervalComponents: DateComponents(minute: 5)
+        )
+        let collection = try await descriptor.result(for: store)
+        var result: [Q] = []
+        collection.enumerateStatistics(from: from, to: to) { stats, _ in
+            if let avg = stats.averageQuantity()?.doubleValue(for: unit) {
+                result.append(Q(startDate: stats.startDate, value: avg, isWatch: true))
+            }
+        }
+        return result
     }
 
     private func sleep(from: Date, to: Date) async throws -> [HKCategorySample] {

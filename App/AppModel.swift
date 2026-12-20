@@ -7,6 +7,8 @@ import HealthCore
 final class AppModel: ObservableObject {
     @Published var days: [DayScores] = SharedStore.loadDays()
     @Published var isLoading = false
+    /// Paso en curso mientras carga ("Pidiendo permiso…", "Leyendo Salud…").
+    @Published var status: String?
     @Published var message: String?
     @Published var profile = SharedStore.profile {
         didSet { SharedStore.profile = profile }
@@ -20,13 +22,15 @@ final class AppModel: ObservableObject {
 
     let health = HealthKitService()
     private var observing = false
+    private var lastRefresh = Date.distantPast
 
     var today: DayScores? { days.last }
     var yesterday: DayScores? { days.dropLast().last }
 
     func refresh() async {
+        guard !isLoading else { return }
         isLoading = true
-        defer { isLoading = false }
+        defer { isLoading = false; status = nil; lastRefresh = .now }
 
         if demoMode {
             apply(ScoreEngine.compute(DemoData.inputs(), profile: profile))
@@ -35,15 +39,25 @@ final class AppModel: ObservableObject {
         }
         guard HealthKitService.isAvailable else { message = "Salud no está disponible en este dispositivo"; return }
         do {
+            status = "Pidiendo permiso a Salud…"
+            healthLog.notice("Pidiendo autorización")
             try await health.requestAuthorization()
+            status = "Leyendo tus datos de Salud…"
+            healthLog.notice("Autorización respondida; leyendo")
             let inputs = try await health.loadInputs()
-            let computed = ScoreEngine.compute(inputs, profile: profile)
+            status = "Calculando…"
+            let profile = self.profile
+            let computed = await Task.detached(priority: .userInitiated) {
+                ScoreEngine.compute(inputs, profile: profile)
+            }.value
+            healthLog.notice("Calculados \(computed.count) días; HRV hoy: \(computed.last?.hrv ?? -1)")
             apply(computed)
             message = computed.last?.hrv == nil
                 ? "Sin HRV de anoche. Revisa en Salud > Compartir > Apps > Pulso que todo esté activado."
                 : nil
             startObserving()
         } catch {
+            healthLog.error("Error: \(error.localizedDescription, privacy: .public)")
             message = "Error al leer Salud: \(error.localizedDescription)"
         }
     }
@@ -62,9 +76,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Salud avisa de cada tipo por separado: se agrupan y como mucho se recalcula una vez por minuto.
     private func backgroundRefresh() async {
-        guard !demoMode, let inputs = try? await health.loadInputs() else { return }
-        apply(ScoreEngine.compute(inputs, profile: profile))
+        guard !demoMode, !isLoading, Date.now.timeIntervalSince(lastRefresh) > 60 else { return }
+        isLoading = true
+        defer { isLoading = false; lastRefresh = .now }
+        guard let inputs = try? await health.loadInputs() else { return }
+        let profile = self.profile
+        apply(await Task.detached { ScoreEngine.compute(inputs, profile: profile) }.value)
     }
 }
 

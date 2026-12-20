@@ -67,6 +67,10 @@ struct TrendChart: View {
                             .foregroundStyle(series.color.gradient)
                             .cornerRadius(3)
                     } else {
+                        AreaMark(x: .value("Día", p.0, unit: .day), y: .value(series.rawValue, p.1))
+                            .foregroundStyle(LinearGradient(colors: [series.color.opacity(0.25), series.color.opacity(0)],
+                                                            startPoint: .top, endPoint: .bottom))
+                            .interpolationMethod(.catmullRom)
                         LineMark(x: .value("Día", p.0, unit: .day), y: .value(series.rawValue, p.1))
                             .foregroundStyle(series.color)
                             .interpolationMethod(.catmullRom)
@@ -107,11 +111,16 @@ struct TrendsView: View {
                     .pickerStyle(.segmented)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
+                        HStack(spacing: 8) {
                             ForEach(Series.allCases) { s in
-                                Button(s.rawValue) { series = s }
-                                    .buttonStyle(.glass)
-                                    .tint(series == s ? s.color : nil)
+                                Button { withAnimation(.snappy) { series = s } } label: {
+                                    Text(s.rawValue)
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 14).padding(.vertical, 8)
+                                        .background(series == s ? s.color : Color(.secondarySystemGroupedBackground), in: .capsule)
+                                        .foregroundStyle(series == s ? .white : .primary)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -122,44 +131,8 @@ struct TrendsView: View {
                 }
                 .padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .background { TintedBackground(tint: series.color) }
             .navigationTitle("Tendencias")
-        }
-    }
-}
-
-struct MetricDetailView: View {
-    @EnvironmentObject private var model: AppModel
-    var metric: Metric
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                MetricRing(metric: metric, day: model.today, size: 140, lineWidth: 16, showsTitle: false)
-                    .padding(.top)
-                Card(title: "Últimos 30 días", symbol: "calendar") {
-                    TrendChart(series: Series(metric), days: Array(model.days.suffix(30)))
-                }
-                Card(title: "Cómo se calcula", symbol: "function") {
-                    Text(explanation).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            .padding()
-        }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle(metric.title)
-    }
-
-    private var explanation: String {
-        switch metric {
-        case .recovery:
-            "Compara tu HRV de anoche (60 %), tu FC en reposo (25 %) y la nota de sueño (15 %) con tu media de los últimos 60 días. Un día igual a tu media da alrededor del 60 %. Verde a partir del 67 %, rojo por debajo del 34 %."
-        case .strain:
-            "Carga cardiovascular del día de 0 a 21: los minutos en cada zona de frecuencia cardiaca máxima (según tu edad) cuentan de 1 a 5 (método TRIMP de Edwards). Cuanto más alto, más cuesta subir."
-        case .sleep:
-            "Duración frente a tu necesidad de sueño (50 %), eficiencia (20 %), proporción de sueño profundo y REM (20 %) y regularidad de la hora de acostarte (10 %)."
-        case .stress:
-            "Por cada hora en reposo: cuánto sube tu pulso sobre tu FC en reposo y, si hay lectura de HRV, cuánto baja respecto a tu media. Se ignoran las horas con entrenamiento o con más de 300 pasos."
         }
     }
 }

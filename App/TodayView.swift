@@ -5,253 +5,172 @@ import HealthCore
 struct TodayView: View {
     @EnvironmentObject private var model: AppModel
 
+    private var day: DayScores? { model.today }
+    private var tint: Color { Metric.recovery.color(day) == .gray ? .blue : Metric.recovery.color(day) }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    ringsCard
-                    if let message = model.message {
+                VStack(alignment: .leading, spacing: 18) {
+                    hero
+                    if let status = model.status {
+                        Label(status, systemImage: "arrow.triangle.2.circlepath")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .symbolEffect(.rotate, isActive: true)
+                    } else if let message = model.message {
                         Label(message, systemImage: "info.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4)
-                    }
-                    vitalsCard
-                    sleepCard
-                    stressCard
-                    strainCard
-                }
-                .padding()
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Hoy")
-            .navigationDestination(for: Metric.self) { MetricDetailView(metric: $0) }
-            .refreshable { await model.refresh() }
-            .toolbar {
-                if model.isLoading { ProgressView() }
-            }
-        }
-    }
-
-    // MARK: Tarjetas
-
-    private var ringsCard: some View {
-        Card {
-            HStack {
-                ForEach(Metric.allCases) { metric in
-                    NavigationLink(value: metric) {
-                        MetricRing(metric: metric, day: model.today, size: 70)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            if let r = model.today?.recovery {
-                Text(recoveryAdvice(r))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8)
-            }
-        }
-    }
-
-    private var vitalsCard: some View {
-        Card(title: "Constantes de anoche", symbol: "waveform.path.ecg.rectangle") {
-            HStack(alignment: .top) {
-                Vital(title: "HRV", value: model.today?.hrv.map { "\(Int($0))" }, unit: "ms",
-                      baseline: model.today?.hrvBaseline, current: model.today?.hrv, higherIsBetter: true)
-                Divider()
-                Vital(title: "FC en reposo", value: model.today?.restingHR.map { "\(Int($0))" }, unit: "lpm",
-                      baseline: model.today?.restingHRBaseline, current: model.today?.restingHR, higherIsBetter: false)
-            }
-        }
-    }
-
-    private var sleepCard: some View {
-        NavigationLink(value: Metric.sleep) {
-            Card(title: "Sueño", symbol: "bed.double.fill") {
-                if let sleep = model.today?.sleep {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(hours(sleep.asleep)).font(.title2.bold())
-                        Text("dormido").foregroundStyle(.secondary)
-                        Spacer()
-                        Text(sleep.start.formatted(date: .omitted, time: .shortened) + " – " + sleep.end.formatted(date: .omitted, time: .shortened))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if sleep.hasStages { StageBar(sleep: sleep) }
-                } else {
-                    Text("Sin datos de sueño de anoche").foregroundStyle(.secondary)
+                    section("Tu día")
+                    metricsCard
+                    section("Constantes de anoche")
+                    vitals
+                    section("Estrés de hoy")
+                    stressCard
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 30)
+            }
+            .scrollContentBackground(.hidden)
+            .background { TintedBackground(tint: tint) }
+            .navigationTitle(day?.date.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized ?? "Hoy")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Metric.self) { MetricDetailView(metric: $0) }
+            .refreshable { await model.refresh() }
+        }
+    }
+
+    // MARK: Cabecera
+
+    private var hero: some View {
+        VStack(spacing: 14) {
+            NavigationLink(value: Metric.recovery) {
+                ArcGauge(progress: Double(day?.recovery ?? 0) / 100,
+                         color: tint,
+                         value: day?.recovery.map { "\($0)%" } ?? "—",
+                         caption: "Recuperación")
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+
+            VStack(spacing: 6) {
+                Text(Copy.headline(day?.recovery))
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                Text(Copy.body(day?.recovery))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+
+            if day?.recovery != nil {
+                Label("Esfuerzo recomendado: \(Copy.targetStrain(day?.recovery))", systemImage: "flame.fill")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(tint.opacity(0.15), in: .capsule)
+                    .foregroundStyle(tint)
             }
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title).font(.title3.weight(.bold)).padding(.top, 6)
+    }
+
+    // MARK: Métricas
+
+    private var metricsCard: some View {
+        Card {
+            VStack(spacing: 4) {
+                NavigationLink(value: Metric.sleep) {
+                    MetricRow(metric: .sleep, day: day,
+                              subtitle: day?.sleep.map { "\(hours($0.asleep)) · \(Copy.sleepQuality(day?.sleepScore))" } ?? "Sin datos de anoche")
+                }
+                Divider().padding(.leading, 60)
+                NavigationLink(value: Metric.strain) {
+                    MetricRow(metric: .strain, day: day, subtitle: "Objetivo de hoy \(Copy.targetStrain(day?.recovery))")
+                }
+                Divider().padding(.leading, 60)
+                NavigationLink(value: Metric.stress) {
+                    MetricRow(metric: .stress, day: day,
+                              subtitle: day?.stress.map { Stress.label($0) } ?? "Aún sin lecturas en reposo",
+                              subtitleColor: day?.stress.map(stressColor) ?? .secondary)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var vitals: some View {
+        HStack(spacing: 12) {
+            let hrvNote = deltaNote(current: day?.hrv, baseline: day?.hrvBaseline, unit: "ms", higherIsBetter: true)
+            StatTile(title: "HRV", value: day?.hrv.map { "\(Int($0))" } ?? "—", unit: "ms",
+                     note: hrvNote?.0, noteColor: hrvNote?.1 ?? .secondary) {
+                Sparkline(values: model.days.suffix(7).map(\.hrv), color: .pink)
+            }
+            let rhrNote = deltaNote(current: day?.restingHR, baseline: day?.restingHRBaseline, unit: "lpm", higherIsBetter: false)
+            StatTile(title: "FC en reposo", value: day?.restingHR.map { "\(Int($0))" } ?? "—", unit: "lpm",
+                     note: rhrNote?.0, noteColor: rhrNote?.1 ?? .secondary) {
+                Sparkline(values: model.days.suffix(7).map(\.restingHR), color: .red)
+            }
+        }
     }
 
     private var stressCard: some View {
         NavigationLink(value: Metric.stress) {
-            Card(title: "Estrés de hoy", symbol: "brain.head.profile") {
-                if let day = model.today, !day.stressByHour.isEmpty {
-                    if let s = day.stress {
-                        Text("\(s) · \(Stress.label(s))").font(.title3.bold())
-                    }
-                    Chart(day.stressByHour) { h in
-                        BarMark(x: .value("Hora", h.hour), y: .value("Estrés", h.value))
-                            .foregroundStyle(stressColor(h.value))
-                            .cornerRadius(3)
-                    }
-                    .chartXScale(domain: 0...23)
-                    .chartYScale(domain: 0...100)
-                    .chartXAxis { AxisMarks(values: [0, 6, 12, 18]) { AxisValueLabel("\($0.as(Int.self) ?? 0)h") } }
-                    .frame(height: 110)
+            Card {
+                if let day, !day.stressByHour.isEmpty {
+                    StressBars(hours: day.stressByHour)
                 } else {
-                    Text("Aún no hay lecturas de pulso en reposo hoy").foregroundStyle(.secondary)
+                    Text("Cuando el reloj registre tu pulso en reposo, aquí verás tu estrés hora a hora.")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
         .buttonStyle(.plain)
     }
-
-    private var strainCard: some View {
-        NavigationLink(value: Metric.strain) {
-            Card(title: "Esfuerzo", symbol: "flame.fill") {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(Metric.strain.text(model.today)).font(.title2.bold())
-                    Text("de 21").foregroundStyle(.secondary)
-                    Spacer()
-                    if let r = model.today?.recovery {
-                        Text("Objetivo: \(targetStrain(r))").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Textos
-
-    private func recoveryAdvice(_ r: Int) -> String {
-        switch r {
-        case 67...: return "Estás bien recuperado. Buen día para entrenar fuerte."
-        case 34..<67: return "Recuperación media. Entrena con moderación."
-        default: return "Recuperación baja. Prioriza descansar y dormir bien."
-        }
-    }
-
-    private func targetStrain(_ r: Int) -> String {
-        switch r {
-        case 67...: return "14–18"
-        case 34..<67: return "10–14"
-        default: return "0–10"
-        }
-    }
 }
 
-// MARK: - Piezas reutilizables
+// MARK: - Gráficos pequeños
 
-struct Card<Content: View>: View {
-    var title: String?
-    var symbol: String?
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let title {
-                Label(title, systemImage: symbol ?? "circle")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            content
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    }
-}
-
-struct Vital: View {
-    var title: String
-    var value: String?
-    var unit: String
-    var baseline: Double?
-    var current: Double?
-    var higherIsBetter: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value ?? "—").font(.title.bold())
-                Text(unit).font(.caption).foregroundStyle(.secondary)
-            }
-            if let baseline, let current {
-                let diff = current - baseline
-                let good = higherIsBetter ? diff >= 0 : diff <= 0
-                Label("\(diff >= 0 ? "+" : "")\(Int(diff.rounded())) vs. tu media (\(Int(baseline)))",
-                      systemImage: diff >= 0 ? "arrow.up.right" : "arrow.down.right")
-                    .font(.caption2)
-                    .foregroundStyle(good ? .green : .orange)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct StageBar: View {
-    var sleep: SleepSummary
-
-    var body: some View {
-        let parts: [(String, Double, Color)] = [
-            ("Profundo", sleep.deep, .indigo), ("REM", sleep.rem, .cyan),
-            ("Básico", sleep.core, .blue), ("Despierto", sleep.awake, .orange),
-        ]
-        let total = max(parts.map(\.1).reduce(0, +), 1)
-        VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geo in
-                HStack(spacing: 2) {
-                    ForEach(parts, id: \.0) { part in
-                        RoundedRectangle(cornerRadius: 3).fill(part.2)
-                            .frame(width: max(0, geo.size.width * part.1 / total - 2))
-                    }
-                }
-            }
-            .frame(height: 10)
-            HStack {
-                ForEach(parts, id: \.0) { part in
-                    Label(hours(part.1), systemImage: "circle.fill")
-                        .labelStyle(StageLabel(color: part.2, name: part.0))
-                }
-            }
-        }
-    }
-}
-
-struct StageLabel: LabelStyle {
+struct Sparkline: View {
+    var values: [Double?]
     var color: Color
-    var name: String
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 3) {
-                Circle().fill(color).frame(width: 6, height: 6)
-                Text(name).font(.caption2).foregroundStyle(.secondary)
-            }
-            configuration.title.font(.caption.weight(.semibold))
+
+    var body: some View {
+        let points = values.enumerated().compactMap { i, v in v.map { (i, $0) } }
+        Chart(points, id: \.0) { p in
+            LineMark(x: .value("i", p.0), y: .value("v", p.1))
+                .interpolationMethod(.catmullRom)
+                .foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartYScale(domain: .automatic(includesZero: false))
+        .frame(width: 54, height: 24)
     }
 }
 
-func hours(_ seconds: TimeInterval) -> String {
-    let m = Int(seconds / 60)
-    return "\(m / 60) h \(m % 60) min"
-}
+struct StressBars: View {
+    var hours: [HourStress]
 
-func stressColor(_ v: Int) -> Color {
-    switch v {
-    case ..<26: .teal
-    case ..<51: .green
-    case ..<76: .orange
-    default: .red
+    var body: some View {
+        Chart(hours) { h in
+            BarMark(x: .value("Hora", h.hour), y: .value("Estrés", h.value), width: 8)
+                .foregroundStyle(stressColor(h.value).gradient)
+                .clipShape(.capsule)
+        }
+        .chartXScale(domain: -0.5...23.5)
+        .chartYScale(domain: 0...100)
+        .chartYAxis {
+            AxisMarks(values: [25, 50, 75]) { _ in AxisGridLine().foregroundStyle(.quaternary) }
+        }
+        .chartXAxis {
+            AxisMarks(values: [0, 6, 12, 18, 23]) { v in
+                AxisValueLabel { Text("\(v.as(Int.self) ?? 0) h").font(.caption2) }
+            }
+        }
+        .frame(height: 130)
     }
 }
