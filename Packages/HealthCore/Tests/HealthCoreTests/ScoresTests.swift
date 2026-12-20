@@ -65,7 +65,7 @@ final class ScoresTests: XCTestCase {
     func testSleepNeedAddsStrainAndDebtAndSubtractsNaps() {
         let rested = SleepScore.need(baseHours: 8, strain: 5, recentNights: [], naps: 0)
         XCTAssertEqual(rested.total, 8 * 3600, accuracy: 1)
-        let tired = SleepScore.need(baseHours: 8, strain: 18, recentNights: [(asleep: 6 * 3600, need: 8 * 3600)], naps: 0)
+        let tired = SleepScore.need(baseHours: 8, strain: 18, recentNights: [(asleep: 6.0 * 3600, need: 8.0 * 3600)], naps: 0)
         XCTAssertEqual(tired.debt, 3600, accuracy: 1)          // 2 h de déficit × 0.5
         XCTAssertGreaterThan(tired.strain, 30 * 60)
         let napped = SleepScore.need(baseHours: 8, strain: 5, recentNights: [], naps: 1800)
