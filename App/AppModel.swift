@@ -53,10 +53,17 @@ final class AppModel: ObservableObject {
         defer { isLoading = false; status = nil; lastRefresh = .now }
 
         if demoMode {
-            let computed = ScoreEngine.compute(DemoData.inputs(), profile: profile)
+            let inputs = DemoData.inputs()
+            let computed = ScoreEngine.compute(inputs, profile: profile)
             apply(computed)
-            setLive(LiveState(stress: computed.last?.stressTimeline?.last?.value, heartRate: 66,
-                              battery: computed.last?.batteryNow, date: .now))
+            // "Ahora" en demo: la última lectura de pulso del día y su estrés, para que cuadren.
+            let lastHR = inputs.last?.heartRate.last { $0.date <= .now }
+            let live = lastHR.flatMap { hr in
+                Stress.now(recentHR: [hr], recentHRV: [], recentSteps: 0, restingHR: computed.last?.restingHR,
+                           hrvHistory: computed.dropLast().compactMap(\.hrv), at: hr.date)
+            }
+            setLive(LiveState(stress: live, heartRate: lastHR?.value, battery: computed.last?.batteryNow,
+                              date: lastHR?.date ?? .now))
             message = "Modo demo: datos inventados"
             return
         }

@@ -43,6 +43,7 @@ enum Metric: String, CaseIterable, Identifiable {
         guard let v = value(day) else { return "—" }
         switch self {
         case .strain: return String(format: "%.1f", v)
+        case .stress: return "\(Int(v))"
         default: return "\(Int(v))%"
         }
     }
