@@ -19,7 +19,7 @@ jobs:
 
       - name: Herramientas
         run: |
-          brew install xcodegen ldid
+          brew install xcodegen
           sudo xcode-select -s /Applications/Xcode_26.3.app
           xcodebuild -version
 
@@ -32,17 +32,18 @@ jobs:
           xcodebuild -project Pulso.xcodeproj -scheme Pulso -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build build | tail -n 60
 
-      - name: Firmar con ldid (los entitlements tienen que ir en el binario para que SideStore los vea)
+      - name: Firma ad hoc (los entitlements tienen que ir en el binario para que SideStore los vea)
         run: |
           APP=build/Build/Products/Release-iphoneos/Pulso.app
-          find "$APP" -maxdepth 3 -name "*.app" -o -maxdepth 3 -name "*.appex" | sort
+          find "$APP" -maxdepth 3 \( -name "*.app" -o -name "*.appex" \) | sort
           test -d "$APP/Watch/PulsoWatch.app" || { echo "Falta la app del reloj en Watch/"; exit 1; }
           test -d "$APP/PlugIns/PulsoWidget.appex" || { echo "Falta el widget en PlugIns/"; exit 1; }
-          ldid -SWatch/PulsoWatch.entitlements "$APP/Watch/PulsoWatch.app/PulsoWatch"
-          ldid -SWidget/PulsoWidget.entitlements "$APP/PlugIns/PulsoWidget.appex/PulsoWidget"
-          ldid -SApp/Pulso.entitlements "$APP/Pulso"
-          for b in "$APP/Pulso" "$APP/PlugIns/PulsoWidget.appex/PulsoWidget" "$APP/Watch/PulsoWatch.app/PulsoWatch"; do
-            echo "== $b"; ldid -e "$b"
+          # De dentro hacia fuera
+          codesign -f -s - --entitlements Watch/PulsoWatch.entitlements "$APP/Watch/PulsoWatch.app"
+          codesign -f -s - --entitlements Widget/PulsoWidget.entitlements "$APP/PlugIns/PulsoWidget.appex"
+          codesign -f -s - --entitlements App/Pulso.entitlements "$APP"
+          for b in "$APP" "$APP/PlugIns/PulsoWidget.appex" "$APP/Watch/PulsoWatch.app"; do
+            echo "== $b"; codesign -d --entitlements - --xml "$b" | plutil -p -
           done
           plutil -p "$APP/Watch/PulsoWatch.app/Info.plist" | grep -E "CFBundleIdentifier|WKCompanion|WKApplication"
 
