@@ -126,6 +126,9 @@ jobs:
           }
           shot 01-hoy light -tab 0
           shot 01b-hoy-abajo light -tab 0 -bottom
+          shot 01c-hoy-noche light -tab 0 -scroll noche
+          shot 01d-hoy-estres light -tab 0 -scroll constantes
+          shot 05b-energia light -detail energy
           shot 02-recuperacion light -detail recovery
           shot 03-sueno light -detail sleep
           shot 04-estres light -detail stress

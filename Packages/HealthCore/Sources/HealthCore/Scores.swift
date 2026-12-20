@@ -298,9 +298,14 @@ public enum Stress {
 
     /// Compatibilidad: media por hora a partir de la línea de 15 minutos.
     public static func hourly(_ points: [TimePoint]) -> [HourStress] {
-        Dictionary(grouping: points) { $0.minute / 60 }
-            .map { HourStress(hour: $0.key, value: Int((Double($0.value.map(\.value).reduce(0, +)) / Double($0.value.count)).rounded())) }
-            .sorted { $0.hour < $1.hour }
+        let groups: [Int: [TimePoint]] = Dictionary(grouping: points) { $0.minute / 60 }
+        var result: [HourStress] = []
+        for (hour, group) in groups {
+            let total: Int = group.reduce(0) { $0 + $1.value }
+            let average: Double = Double(total) / Double(group.count)
+            result.append(HourStress(hour: hour, value: Int(average.rounded())))
+        }
+        return result.sorted { $0.hour < $1.hour }
     }
 }
 
