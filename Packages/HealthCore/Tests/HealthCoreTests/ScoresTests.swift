@@ -78,7 +78,7 @@ final class ScoresTests: XCTestCase {
         let bed = try XCTUnwrap(SleepScore.bedtime(need: SleepNeed(base: 8 * 3600, strain: 0, debt: 0, naps: 0),
                                                    recentWakeTimes: wakes, tonight: day))
         let hour = cal.component(.hour, from: bed), minute = cal.component(.minute, from: bed)
-        XCTAssertEqual(hour, 22)                 // 7:00 − 8 h / 0,9 ≈ 22:07 → 22:00 o 22:15
+        XCTAssertEqual(hour, 22)                 // 7:00 − 8 h / 0,92 ≈ 22:18 → 22:15
         XCTAssert([0, 15].contains(minute), "\(minute)")
     }
 
@@ -107,6 +107,12 @@ final class ScoresTests: XCTestCase {
         XCTAssertEqual(Stress.minutes(points).reduce(0, +), points.count * 15)
     }
 
+    func testNormalAwakePulseIsNotStress() {
+        // 64 lpm despierto con 58 en reposo nocturno: relajado. 85 lpm sin moverse: estrés medio-alto.
+        XCTAssertLessThan(Stress.value(meanHR: 64, hrv: nil, restingHR: 58, hrvBase: nil), 26)
+        XCTAssertGreaterThan(Stress.value(meanHR: 85, hrv: nil, restingHR: 58, hrvBase: nil), 50)
+    }
+
     func testStressNow() {
         let now = day + 12 * 3600
         let hr = (0..<10).map { Sample(date: now - Double($0) * 60, value: 60) }
@@ -123,9 +129,10 @@ final class ScoresTests: XCTestCase {
         let wake = day + 7 * 3600, end = day + 23 * 3600
         let a = Battery.timeline(day: day, wake: wake, recovery: 80, stress: calm, heartRate: [], restingHR: 58, maxHR: 187, until: end)
         let b = Battery.timeline(day: day, wake: wake, recovery: 80, stress: tense, heartRate: [], restingHR: 58, maxHR: 187, until: end)
-        XCTAssertEqual(try XCTUnwrap(a.first).value, 77)
+        XCTAssertEqual(try XCTUnwrap(a.first).value, 78)
         XCTAssertGreaterThan(try XCTUnwrap(a.last).value, 90)
-        XCTAssertLessThan(try XCTUnwrap(b.last).value, 15)
+        XCTAssertLessThan(try XCTUnwrap(b.last).value, 40)       // un día entero tenso deja la batería baja
+        XCTAssertGreaterThan(try XCTUnwrap(b.last).value, 20)
     }
 
     // MARK: Motor completo

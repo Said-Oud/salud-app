@@ -147,13 +147,14 @@ public enum SleepScore {
         let base = baseHours * 3600
         // Hasta 45 min más con un esfuerzo de 21; nada por debajo de 8.
         let strainExtra = max(0, ((strain ?? 0) - 8) / 13) * 0.75 * 3600
-        // La deuda pesa más cuanto más reciente; se recupera poco a poco y nunca suma más de 2 h.
+        // La deuda pesa más cuanto más reciente; se recupera poco a poco y nunca suma más de 1,5 h.
+        // `need` de cada noche debe ser base + esfuerzo (sin su propia deuda), para que no se acumule sobre sí misma.
         let weights = [0.5, 0.3, 0.2]
         let debt = zip(recentNights, weights).map { night, w in max(0, night.need - night.asleep) * w }.reduce(0, +)
-        return SleepNeed(base: base, strain: strainExtra, debt: min(debt, 2 * 3600), naps: naps)
+        return SleepNeed(base: base, strain: strainExtra, debt: min(debt, 1.5 * 3600), naps: naps)
     }
 
-    /// Hora para acostarse: hora habitual de despertar menos lo que necesitas (contando ~10 % despierto en la cama).
+    /// Hora para acostarse: hora habitual de despertar menos lo que necesitas (contando ~8 % despierto en la cama).
     public static func bedtime(need: SleepNeed, recentWakeTimes: [Date], tonight: Date) -> Date? {
         guard recentWakeTimes.count >= 3 else { return nil }
         let cal = Calendar.current
@@ -161,7 +162,7 @@ public enum SleepScore {
         let wake = median(wakeMinutes)
         guard let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: tonight)) else { return nil }
         let wakeDate = tomorrow.addingTimeInterval(wake * 60)
-        let rounded = (wakeDate.addingTimeInterval(-need.total / 0.9).timeIntervalSinceReferenceDate / 900).rounded() * 900
+        let rounded = (wakeDate.addingTimeInterval(-need.total / 0.92).timeIntervalSinceReferenceDate / 900).rounded() * 900
         return Date(timeIntervalSinceReferenceDate: rounded)
     }
 
@@ -225,7 +226,9 @@ public enum Stress {
 
     /// Estrés 0–100 de un tramo en reposo: FC por encima de tu FC en reposo y HRV por debajo de tu línea base.
     static func value(meanHR: Double, hrv: Double?, restingHR: Double, hrvBase: Baseline?) -> Int {
-        let hrPart = clamp((meanHR - restingHR) / (0.35 * restingHR), 0, 1)
+        // Despierto y sentado, el pulso normal ya está ~10 % sobre el de reposo nocturno: eso no cuenta.
+        // Estrés máximo al llegar a +60 % (p. ej. 58 → 93 lpm sin moverte).
+        let hrPart = clamp((meanHR - restingHR * 1.1) / (0.5 * restingHR), 0, 1)
         var raw = hrPart
         if let hrv, hrv > 0, let hrvBase {
             let z = hrvBase.z(log(hrv))
@@ -323,7 +326,7 @@ public enum Battery {
 
         let stressByQuarter = Dictionary(stress.map { ($0.minute / 15, $0.value) }, uniquingKeysWith: { a, _ in a })
         let rhr = restingHR ?? 60
-        var level = 5 + 0.9 * Double(recovery ?? 60)
+        var level = 10 + 0.85 * Double(recovery ?? 60)
         var points = [TimePoint(minute: wakeMinute, value: Int(level.rounded()))]
 
         var q = wakeMinute / 15
@@ -332,11 +335,15 @@ public enum Battery {
             let hr = heartRate.filter { $0.date >= from && $0.date < from.addingTimeInterval(900) }
             let effort = Strain.trimp(heartRate: hr, restingHR: rhr, maxHR: maxHR).trimp
             if effort > 0 {
-                level -= effort * 0.12 + 0.3
+                level -= effort * 0.08 + 0.3
             } else if let s = stressByQuarter[q] {
-                level += s < 26 ? 0.6 : -Double(s) / 100 * 1.4
+                switch s {
+                case ..<26: level += 0.5                                  // calma: recarga
+                case ..<51: level -= 0.2                                  // normal: gasto basal
+                default: level -= 0.2 + Double(s - 50) / 50 * 0.9          // tensión: hasta −1,1 cada 15 min
+                }
             } else {
-                level -= 0.35 // despierto sin datos: gasto basal
+                level -= 0.25 // despierto sin datos: gasto basal
             }
             level = clamp(level, 0, 100)
             q += 1
@@ -376,7 +383,7 @@ public enum ScoreEngine {
             let previous = results.last
             let recentNights: [(asleep: TimeInterval, need: TimeInterval)] = results.suffix(3).reversed().compactMap { d in
                 guard let s = d.sleep, let n = d.sleepNeed else { return nil }
-                return (asleep: s.asleep, need: n.total)
+                return (asleep: s.asleep, need: n.base + n.strain)
             }
             let lastNight = SleepScore.need(baseHours: profile.sleepNeedHours, strain: previous?.strain,
                                             recentNights: recentNights, naps: i > 0 ? sorted[i - 1].naps : 0)
@@ -422,7 +429,7 @@ public enum ScoreEngine {
 
             // Necesidad para esta noche (la que se muestra hoy).
             var tonightNights = Array(recentNights.prefix(2))
-            if let s = input.sleep { tonightNights.insert((asleep: s.asleep, need: lastNight.total), at: 0) }
+            if let s = input.sleep { tonightNights.insert((asleep: s.asleep, need: lastNight.base + lastNight.strain), at: 0) }
             let tonight = SleepScore.need(baseHours: profile.sleepNeedHours, strain: strain,
                                           recentNights: tonightNights, naps: input.naps)
             let wakeTimes = (history.suffix(7).compactMap { $0.sleep?.end } + [input.sleep?.end].compactMap { $0 })

@@ -124,7 +124,8 @@ struct StatTile<Accessory: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 Text(title).font(.subheadline).foregroundStyle(.secondary)
-                Spacer()
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
                 accessory
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {

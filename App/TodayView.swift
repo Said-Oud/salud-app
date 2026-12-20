@@ -381,7 +381,7 @@ struct LoadCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(load.label).font(.system(.title3, design: .rounded, weight: .bold)).foregroundStyle(color)
                 Spacer()
-                Text(String(format: "%.2f", load.ratio)).font(.system(.title3, design: .rounded, weight: .bold))
+                Text(load.ratio.formatted(.number.precision(.fractionLength(2)))).font(.system(.title3, design: .rounded, weight: .bold))
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -393,7 +393,7 @@ struct LoadCard: View {
                 }
             }
             .frame(height: 16)
-            Text("Esfuerzo medio de 7 días: \(String(format: "%.1f", load.acute)) · de 28 días: \(String(format: "%.1f", load.chronic)). Entre 0,8 y 1,3 mejoras sin riesgo.")
+            Text("Esfuerzo medio de 7 días: \(load.acute.formatted(.number.precision(.fractionLength(1)))) · de 28 días: \(load.chronic.formatted(.number.precision(.fractionLength(1)))). Entre 0,8 y 1,3 mejoras sin riesgo.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
