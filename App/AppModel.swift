@@ -71,8 +71,9 @@ final class AppModel: ObservableObject {
         defer { isLoading = false; status = nil; lastRefresh = .now }
 
         if demoMode {
-            let inputs = DemoData.inputs()
-            let computed = ScoreEngine.compute(inputs, profile: profile)
+            let profile = self.profile
+            let inputs = await Task.detached(priority: .userInitiated) { DemoData.inputs() }.value
+            let computed = await Task.detached(priority: .userInitiated) { ScoreEngine.compute(inputs, profile: profile) }.value
             apply(computed)
             // "Ahora" en demo: la última lectura de pulso del día y su estrés, para que cuadren.
             let lastHR = inputs.last?.heartRate.last { $0.date <= .now }
@@ -121,9 +122,15 @@ final class AppModel: ObservableObject {
 
     private func apply(_ computed: [DayScores]) {
         days = computed
-        SharedStore.saveDays(computed)
-        WidgetCenter.shared.reloadAllTimelines()
+        // Codificar y escribir 90 días lleva su tiempo: fuera del hilo principal para no dar tirones.
+        saveTask?.cancel()
+        saveTask = Task.detached(priority: .utility) {
+            SharedStore.saveDays(computed)
+            guard !Task.isCancelled else { return }
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
+    private var saveTask: Task<Void, Never>?
 
     // MARK: Estrés en directo
 

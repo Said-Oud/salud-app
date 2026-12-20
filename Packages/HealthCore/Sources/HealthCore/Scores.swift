@@ -383,7 +383,7 @@ public enum ScoreEngine {
 
     /// Calcula los días en orden; cada día usa como línea base los 60 días anteriores.
     public static func compute(_ inputs: [DayInput], profile: Profile, now: Date = Date()) -> [DayScores] {
-        let sorted = inputs.sorted { $0.date < $1.date }
+        let sorted = inputs.prepared()
         var results: [DayScores] = []
         let cal = Calendar.current
 

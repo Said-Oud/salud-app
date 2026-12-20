@@ -73,6 +73,19 @@ targets:
     dependencies:
       - package: HealthCore
 
+  # Pruebas de interfaz: recorren la app en modo demo en el simulador (CI).
+  PulsoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: es.saiid.pulso.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Pulso
+    dependencies:
+      - target: Pulso
+
   PulsoWatch:
     type: application
     platform: watchOS
@@ -102,3 +115,5 @@ schemes:
       targets:
         Pulso: all
         PulsoWidget: all
+    test:
+      targets: [PulsoUITests]

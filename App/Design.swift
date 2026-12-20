@@ -258,6 +258,7 @@ enum Copy {
 }
 
 func hours(_ seconds: TimeInterval) -> String {
+    guard seconds.isFinite, seconds > 0 else { return "0 min" }
     let m = Int(seconds / 60)
     return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
 }

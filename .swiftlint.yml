@@ -1,0 +1,25 @@
+# Reglas de SwiftLint: solo las que señalan errores probables, no estilo.
+included: [App, Shared, Widget, Packages/HealthCore/Sources, UITests]
+disabled_rules:
+  - line_length
+  - identifier_name
+  - type_body_length
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - nesting
+  - large_tuple
+  - trailing_comma
+  - multiple_closures_with_trailing_closure
+  - type_name
+  - for_where
+  - opening_brace
+  - void_function_in_ternary
+opt_in_rules:
+  - force_unwrapping
+  - unowned_variable_capture
+  - weak_delegate
+  - empty_count
+  - first_where
+  - contains_over_first_not_nil
+  - unused_optional_binding

@@ -450,9 +450,10 @@ struct BreatheView: View {
         }
         let steps = pattern.steps
         let cycle = steps.map(\.1).reduce(0, +)
+        guard cycle > 0, let last = steps.last else { return BreathPhase(label: "", scale: 0.6, index: 0, remaining: nil) }
         var t = elapsed.truncatingRemainder(dividingBy: cycle)
         let cycleIndex = Int(elapsed / cycle)
-        var previousScale = steps.last!.2
+        var previousScale = last.2
         for (i, step) in steps.enumerated() {
             if t < step.1 {
                 let progress = t / step.1

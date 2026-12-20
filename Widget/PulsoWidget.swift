@@ -280,7 +280,7 @@ struct StressWidgetView: View {
                 summary.frame(width: 104, alignment: .leading)
                 VStack(alignment: .leading, spacing: 6) {
                     bars(entry.points, monochrome: false, fullDay: true)
-                    if let m = entry.minutes {
+                    if let m = entry.minutes, m.count >= 4 {
                         HStack(spacing: 8) {
                             legend(.teal, m[0]); legend(.green, m[1]); legend(.orange, m[2]); legend(.red, m[3])
                         }

@@ -1,0 +1,103 @@
+import XCTest
+
+/// Recorre la app en modo demo: cualquier cierre inesperado, pantalla vacía o cuelgue hace fallar el test.
+final class PulsoUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func launch(_ args: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"] + args
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "la app no arranca con \(args)")
+        return app
+    }
+
+    private func assertAlive(_ app: XCUIApplication, _ context: String) {
+        XCTAssertEqual(app.state, .runningForeground, "la app se ha cerrado: \(context)")
+    }
+
+    /// Recorre toda la pantalla hacia abajo y vuelve arriba.
+    private func scrollThrough(_ app: XCUIApplication, _ context: String) {
+        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+        assertAlive(app, context)
+        for _ in 0..<6 { app.swipeDown(velocity: .fast) }
+        assertAlive(app, context)
+    }
+
+    private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        let inBar = app.tabBars.buttons[name]
+        return inBar.exists ? inBar : app.buttons[name].firstMatch
+    }
+
+    func testTabs() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Recuperación"].waitForExistence(timeout: 5), "Hoy sin recuperación")
+        scrollThrough(app, "Hoy")
+        for name in ["Tendencias", "Ajustes", "Hoy"] {
+            let button = tab(app, name)
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "no está la pestaña \(name)")
+            button.tap()
+            scrollThrough(app, name)
+        }
+    }
+
+    func testEveryDetailScreen() {
+        for detail in ["recovery", "sleep", "stress", "strain", "energy", "edad", "diario", "respira", "salud"] {
+            let app = launch(["-detail", detail])
+            sleep(1)
+            scrollThrough(app, detail)
+            app.terminate()
+        }
+    }
+
+    func testThemes() {
+        for theme in ["suave", "nocturno", "minimal"] {
+            let app = launch(["-theme", theme])
+            XCTAssertTrue(app.staticTexts["Recuperación"].waitForExistence(timeout: 5), "tema \(theme) vacío")
+            scrollThrough(app, "tema \(theme)")
+            app.terminate()
+        }
+    }
+
+    func testThemePickerInSettings() {
+        let app = launch(["-tab", "2"])
+        for name in ["Nocturno", "Minimal", "Suave"] {
+            let option = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5), "falta el tema \(name) en Ajustes")
+            option.tap()
+            assertAlive(app, "cambiando a \(name)")
+        }
+    }
+
+    func testTrendsRangesAndSeries() {
+        let app = launch(["-tab", "1"])
+        for range in ["7 días", "90 días", "30 días"] {
+            let b = app.buttons[range]
+            if b.waitForExistence(timeout: 3) { b.tap() }
+            assertAlive(app, "rango \(range)")
+        }
+        // Arrastrar el dedo por la gráfica (selección de un día).
+        let chart = app.otherElements.matching(NSPredicate(format: "label CONTAINS 'Gráfica' OR identifier == 'trendChart'")).firstMatch
+        let target = chart.exists ? chart : app.windows.firstMatch
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35))
+            .press(forDuration: 0.3, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.35)))
+        assertAlive(app, "selección en la gráfica")
+    }
+
+    func testBreathingSession() {
+        let app = launch(["-detail", "respira"])
+        let start = app.buttons["Empezar"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        sleep(4)
+        assertAlive(app, "respirando")
+    }
+
+    func testJournalOpens() {
+        let app = launch(["-detail", "diario"])
+        sleep(1)
+        scrollThrough(app, "diario")
+    }
+}

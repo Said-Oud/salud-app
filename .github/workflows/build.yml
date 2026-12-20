@@ -28,7 +28,15 @@ jobs:
         working-directory: Packages/HealthCore
         run: |
           set -o pipefail
-          swift test 2>&1 | tail -n 40
+          swift test 2>&1 | tail -n 60
+          # Segunda pasada con Thread Sanitizer: detecta carreras de datos en el código concurrente.
+          swift test --sanitize=thread --skip testComputePerformance 2>&1 | tail -n 15
+
+      - name: Análisis estático (SwiftLint, solo avisa)
+        run: |
+          brew install swiftlint >/dev/null 2>&1 || true
+          swiftlint lint --quiet --reporter github-actions-logging || true
+          echo "Avisos: $(swiftlint lint --quiet 2>/dev/null | grep -c warning || true)"
 
       - name: Generar proyecto
         run: xcodegen generate
@@ -110,6 +118,7 @@ jobs:
           pro=[x for x in names if "Pro" in x["name"] and "Max" not in x["name"]]
           print((pro or names)[0]["udid"])')
           echo "Simulador: $DEV"
+          echo "DEV=$DEV" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEV"
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
@@ -149,7 +158,23 @@ jobs:
           shot 14b-tema-minimal-abajo light -tab 0 -bottom -theme minimal
           ls -la capturas
 
+      - name: Pruebas de interfaz (XCUITest en el simulador)
+        run: |
+          set -o pipefail
+          xcodebuild test -project Pulso.xcodeproj -scheme Pulso -configuration Debug \
+            -destination "id=$DEV" -derivedDataPath build -resultBundlePath ui-tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO > uitest.log 2>&1 \
+            || { grep -E "error:|failed|Fatal|crash" uitest.log | sort -u | head -60; tail -n 40 uitest.log; exit 1; }
+          grep -E "Test Case .*(passed|failed)|Executed" uitest.log | tail -n 20
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: capturas
           path: capturas
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-tests-xcresult
+          path: ui-tests.xcresult

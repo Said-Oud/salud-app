@@ -191,8 +191,8 @@ struct GenericDetailView: View {
             LazyVGrid(columns: twoColumns, spacing: 12) {
                 StatTile(title: "Al despertar", value: "\(points.first?.value ?? 0)", unit: "%", note: "Según tu recuperación")
                 StatTile(title: "Ahora", value: "\(points.last?.value ?? 0)", unit: "%",
-                         note: "\(points.last!.value - points.first!.value) desde que te levantaste",
-                         noteColor: points.last!.value >= points.first!.value ? .green : .orange)
+                         note: "\((points.last?.value ?? 0) - (points.first?.value ?? 0)) desde que te levantaste",
+                         noteColor: (points.last?.value ?? 0) >= (points.first?.value ?? 0) ? .green : .orange)
             }
         }
     }
