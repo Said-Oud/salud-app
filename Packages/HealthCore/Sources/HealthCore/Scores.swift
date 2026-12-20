@@ -127,7 +127,9 @@ public enum Stress {
             if (stepsByHour[hour] ?? 0) > 300 { continue }
             guard let start = calendar.date(byAdding: .hour, value: hour, to: calendar.startOfDay(for: day)) else { continue }
             let end = start.addingTimeInterval(3600)
-            let inHour: (Sample) -> Bool = { $0.date >= start && $0.date < end && !workouts.contains(where: { w in w.contains($0.date) }) }
+            let inHour: (Sample) -> Bool = { sample in
+                sample.date >= start && sample.date < end && !workouts.contains { $0.contains(sample.date) }
+            }
 
             let hr = heartRate.filter(inHour).map(\.value)
             guard !hr.isEmpty else { continue }
