@@ -114,7 +114,7 @@ struct SleepDetailView: View {
                         StatTile(title: "Dormido", value: hours(sleep.asleep),
                                  note: "Necesitas \(String(format: "%.1f", model.profile.sleepNeedHours)) h")
                         StatTile(title: "Eficiencia", value: "\(Int(100 * sleep.asleep / max(sleep.inBed, 1)))", unit: "%",
-                                 note: "Tiempo dormido en la cama")
+                                 note: "Dormido / en cama")
                         StatTile(title: "Te dormiste", value: sleep.start.formatted(date: .omitted, time: .shortened))
                         StatTile(title: "Te despertaste", value: sleep.end.formatted(date: .omitted, time: .shortened))
                     }

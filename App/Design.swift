@@ -183,9 +183,9 @@ enum Copy {
     static func sleepQuality(_ score: Int?) -> String {
         guard let s = score else { return "Sin datos" }
         switch s {
-        case 85...: return "Excelente"
-        case 70..<85: return "Buena"
-        case 50..<70: return "Regular"
+        case 90...: return "Excelente"
+        case 75..<90: return "Buena"
+        case 55..<75: return "Regular"
         default: return "Mala"
         }
     }

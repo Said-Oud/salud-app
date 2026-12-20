@@ -67,7 +67,10 @@ struct TodayView: View {
             }
             .scrollContentBackground(.hidden)
             .background { TintedBackground(tint: tint) }
-            .navigationTitle(day?.date.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized ?? "Hoy")
+            .navigationTitle(day.map { d in
+                let s = d.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                return s.prefix(1).uppercased() + s.dropFirst()
+            } ?? "Hoy")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Metric.self) { MetricDetailView(metric: $0) }
             .refreshable { await model.refresh() }
@@ -143,7 +146,7 @@ struct TodayView: View {
                 Sparkline(values: model.days.suffix(7).map(\.hrv), color: .pink)
             }
             let rhrNote = deltaNote(current: day?.restingHR, baseline: day?.restingHRBaseline, unit: "lpm", higherIsBetter: false)
-            StatTile(title: "FC en reposo", value: day?.restingHR.map { "\(Int($0))" } ?? "—", unit: "lpm",
+            StatTile(title: "FC reposo", value: day?.restingHR.map { "\(Int($0))" } ?? "—", unit: "lpm",
                      note: rhrNote?.0, noteColor: rhrNote?.1 ?? .secondary) {
                 Sparkline(values: model.days.suffix(7).map(\.restingHR), color: .red)
             }
