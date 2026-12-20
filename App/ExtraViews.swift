@@ -261,7 +261,8 @@ struct JournalTag: Identifiable {
 
 struct JournalView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var day = Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now))!
+    // Ayer a medianoche (restar 12 h desde hoy y redondear evita líos con el cambio de hora).
+    @State private var day = Calendar.current.startOfDay(for: Calendar.current.startOfDay(for: .now).addingTimeInterval(-43_200))
 
     private var selected: Set<String> { model.journalEntries[Calendar.current.startOfDay(for: day)] ?? [] }
 

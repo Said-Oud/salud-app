@@ -118,16 +118,18 @@ struct ArcGauge: View {
     var value: String
     var caption: String
     var size: CGFloat = 210
+    /// Grosor del arco: fino en Minimal.
+    private var stroke: CGFloat { theme == .minimal ? 0.035 : 0.075 }
 
     var body: some View {
         ZStack {
             Circle().trim(from: 0, to: 0.75)
-                .stroke(color.opacity(0.15), style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round))
+                .stroke(color.opacity(0.15), style: StrokeStyle(lineWidth: size * stroke, lineCap: .round))
                 .rotationEffect(.degrees(135))
             Circle().trim(from: 0, to: 0.75 * max(0.001, min(progress, 1)))
                 .stroke(AngularGradient(colors: [color.opacity(0.55), color], center: .center,
                                         startAngle: .degrees(0), endAngle: .degrees(270)),
-                        style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round))
+                        style: StrokeStyle(lineWidth: size * stroke, lineCap: theme == .minimal ? .butt : .round))
                 .rotationEffect(.degrees(135))
                 .shadow(color: theme == .nocturno ? color.opacity(0.8) : .clear, radius: 12)
                 .animation(.spring(duration: 0.9), value: progress)

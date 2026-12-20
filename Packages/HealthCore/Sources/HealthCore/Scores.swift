@@ -244,7 +244,7 @@ public enum Stress {
         guard let restingHR, restingHR > 0 else { return [] }
         let start = Calendar.current.startOfDay(for: day)
         let hrvBase = Baseline.from(hrvHistory.filter { $0 > 0 }.map(log), sdFloor: 0.08)
-        let sortedHR = heartRate.sorted { $0.date < $1.date }
+        let hrByQuarter = Sample.byQuarter(heartRate, dayStart: start)
 
         var result: [TimePoint] = []
         for q in 0..<96 {
@@ -253,8 +253,7 @@ public enum Stress {
             let to = from.addingTimeInterval(quarter)
             if workouts.contains(where: { $0.start < to && $0.end > from }) { continue }
             if let sleep, sleep.start < to, sleep.end > from { continue }
-            let hr = sortedHR.filter { $0.date >= from && $0.date < to }.map(\.value)
-            guard let m = mean(hr) else { continue }
+            guard let m = mean((hrByQuarter[q] ?? []).map(\.value)) else { continue }
             // HRV del tramo o de la media hora alrededor (el reloj la mide pocas veces al día).
             let near = hrvSamples.filter { abs($0.date.timeIntervalSince(from.addingTimeInterval(quarter / 2))) < 1800 }.map(\.value)
             result.append(TimePoint(minute: q * 15, value: value(meanHR: m, hrv: mean(near), restingHR: restingHR, hrvBase: hrvBase)))
@@ -329,10 +328,10 @@ public enum Battery {
         var level = 10 + 0.85 * Double(recovery ?? 60)
         var points = [TimePoint(minute: wakeMinute, value: Int(level.rounded()))]
 
+        let hrByQuarter = Sample.byQuarter(heartRate, dayStart: start)
         var q = wakeMinute / 15
         while (q + 1) * 15 <= lastMinute {
-            let from = start.addingTimeInterval(Double(q) * 900)
-            let hr = heartRate.filter { $0.date >= from && $0.date < from.addingTimeInterval(900) }
+            let hr = hrByQuarter[q] ?? []
             let effort = Strain.trimp(heartRate: hr, restingHR: rhr, maxHR: maxHR).trimp
             if effort > 0 {
                 level -= effort * 0.08 + 0.3
@@ -498,5 +497,19 @@ public enum ScoreEngine {
             results[results.count - 1].healthspan = Longevity.healthspan(age: profile.age, sex: profile.sex, days: results)
         }
         return results
+    }
+}
+
+extension Sample {
+    /// Reparte las muestras de un día en cuartos de hora (0–95) en una sola pasada.
+    static func byQuarter(_ samples: [Sample], dayStart: Date) -> [Int: [Sample]] {
+        var out: [Int: [Sample]] = [:]
+        for s in samples {
+            let offset = s.date.timeIntervalSince(dayStart)
+            guard offset >= 0, offset < 86_400 else { continue }
+            out[Int(offset / 900), default: []].append(s)
+        }
+        for k in out.keys { out[k]?.sort { $0.date < $1.date } }
+        return out
     }
 }

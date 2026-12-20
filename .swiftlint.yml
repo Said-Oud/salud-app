@@ -15,6 +15,7 @@ disabled_rules:
   - for_where
   - opening_brace
   - void_function_in_ternary
+  - function_parameter_count
 opt_in_rules:
   - force_unwrapping
   - unowned_variable_capture

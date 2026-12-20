@@ -35,8 +35,8 @@ jobs:
       - name: Análisis estático (SwiftLint, solo avisa)
         run: |
           brew install swiftlint >/dev/null 2>&1 || true
-          swiftlint lint --quiet --reporter github-actions-logging || true
-          echo "Avisos: $(swiftlint lint --quiet 2>/dev/null | grep -c warning || true)"
+          swiftlint lint --quiet 2>/dev/null | sed "s|$PWD/||" | tee lint.txt || true
+          echo "Avisos de SwiftLint: $(grep -c warning lint.txt || true)"
 
       - name: Generar proyecto
         run: xcodegen generate

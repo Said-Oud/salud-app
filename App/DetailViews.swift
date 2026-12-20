@@ -398,6 +398,7 @@ struct Hypnogram: View {
                 }
             }
             .chartYScale(domain: -0.5...3.5)
+            .chartXScale(range: .plotDimension(startPadding: 4, endPadding: 18))
             .chartYAxis {
                 AxisMarks(position: .leading, values: [0.0, 1, 2, 3]) { v in
                     AxisValueLabel {

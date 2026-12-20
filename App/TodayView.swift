@@ -131,7 +131,7 @@ struct TodayView: View {
             if model.authSheetFailed {
                 Text("La ventana de permisos no se ha abierto. Dalos a mano: en Salud, toca tu foto › Privacidad › Apps › Pulso › Activar todo. Al volver, Pulso se recarga sola.")
                     .font(.subheadline)
-                wideButton("Abrir Salud") { openURL(URL(string: "x-apple-health://")!) }
+                wideButton("Abrir Salud") { if let url = URL(string: "x-apple-health://") { openURL(url) } }
             } else {
                 wideButton("Dar permiso a Salud") { model.requestAuthorization() }
             }

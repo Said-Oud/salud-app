@@ -76,7 +76,7 @@ struct PulsoApp: App {
             }
             .healthDataAccessRequest(store: model.health.store, readTypes: model.health.readTypes,
                                      trigger: model.authTrigger) { result in
-                Task {
+                Task { @MainActor in
                     if case .failure(let error) = result { model.message = "Salud: \(error.localizedDescription)" }
                     await model.refresh()
                 }
