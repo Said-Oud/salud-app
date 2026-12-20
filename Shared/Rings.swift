@@ -42,7 +42,7 @@ enum Metric: String, CaseIterable, Identifiable {
     func text(_ day: DayScores?) -> String {
         guard let v = value(day) else { return "—" }
         switch self {
-        case .strain: return String(format: "%.1f", v)
+        case .strain: return dec1(v)
         case .stress: return "\(Int(v))"
         default: return "\(Int(v))%"
         }
@@ -102,3 +102,8 @@ struct MetricRing: View {
         }
     }
 }
+
+/// Número con un decimal y coma (formato español).
+func dec1(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(1))) }
+/// Igual, con signo (+0,3 / −0,2).
+func dec1Signed(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always())) }

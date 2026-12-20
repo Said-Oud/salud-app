@@ -80,11 +80,11 @@ struct GenericDetailView: View {
             StatTile(title: "Sueño", value: day?.sleepScore.map { "\($0)" } ?? "—", unit: "/100", note: Copy.sleepQuality(day?.sleepScore))
             StatTile(title: "RMSSD", value: day?.rmssd.map { "\(Int($0))" } ?? "—", unit: "ms", note: "Latido a latido")
             let rr = deltaNote(current: day?.respiratoryRate, baseline: day?.respiratoryRateBaseline, unit: "rpm", higherIsBetter: false, decimals: true)
-            StatTile(title: "Respiración", value: day?.respiratoryRate.map { String(format: "%.1f", $0) } ?? "—", unit: "rpm",
+            StatTile(title: "Respiración", value: day?.respiratoryRate.map { dec1($0) } ?? "—", unit: "rpm",
                      note: rr?.0, noteColor: rr?.1 ?? .secondary)
             StatTile(title: "Oxígeno", value: day?.spo2.map { "\(Int($0.rounded()))" } ?? "—", unit: "%",
                      note: day?.spo2.map { $0 >= 95 ? "Normal" : "Algo bajo" }, noteColor: (day?.spo2 ?? 100) < 95 ? .orange : .secondary)
-            StatTile(title: "Temperatura", value: day?.wristTempDelta.map { String(format: "%+.1f", $0) } ?? "—", unit: "°C",
+            StatTile(title: "Temperatura", value: day?.wristTempDelta.map { dec1Signed($0) } ?? "—", unit: "°C",
                      note: "Frente a tu media")
             StatTile(title: "Media de HRV", value: day?.hrvBaseline.map { "\(Int($0))" } ?? "—", unit: "ms", note: "Últimos 60 días")
         }
@@ -115,7 +115,7 @@ struct GenericDetailView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(w.strain.map { String(format: "%.1f", $0) } ?? "—")
+                        Text(w.strain.map { dec1($0) } ?? "—")
                             .font(.system(.title3, design: .rounded, weight: .bold)).foregroundStyle(.blue)
                     }
                     if w.id != workouts.last?.id { Divider() }
@@ -262,7 +262,7 @@ struct SleepDetailView: View {
                         StatTile(title: "Te dormiste", value: sleep.start.formatted(date: .omitted, time: .shortened))
                         StatTile(title: "Te despertaste", value: sleep.end.formatted(date: .omitted, time: .shortened))
                         StatTile(title: "Eficiencia", value: "\(Int(100 * sleep.asleep / max(sleep.inBed, 1)))", unit: "%", note: "Dormido / en cama")
-                        StatTile(title: "Respiración", value: day?.respiratoryRate.map { String(format: "%.1f", $0) } ?? "—", unit: "rpm")
+                        StatTile(title: "Respiración", value: day?.respiratoryRate.map { dec1($0) } ?? "—", unit: "rpm", note: "Media de la noche")
                     }
 
                     if let stages = sleep.stages, stages.count > 2 {

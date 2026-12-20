@@ -212,6 +212,6 @@ func deltaNote(current: Double?, baseline: Double?, unit: String, higherIsBetter
     let diff = decimals ? ((current - baseline) * 10).rounded() / 10 : (current - baseline).rounded()
     if diff == 0 { return ("Igual que tu media", .secondary) }
     let good = higherIsBetter ? diff > 0 : diff < 0
-    let amount = decimals ? String(format: "%.1f", abs(diff)) : "\(Int(abs(diff)))"
+    let amount = decimals ? dec1(abs(diff)) : "\(Int(abs(diff)))"
     return ("\(diff > 0 ? "▲" : "▼") \(amount) \(unit) vs. tu media", good ? .green : .orange)
 }

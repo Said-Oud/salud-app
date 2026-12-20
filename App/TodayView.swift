@@ -286,11 +286,11 @@ struct TodayView: View {
             }
             let rrNote = deltaNote(current: day?.respiratoryRate, baseline: day?.respiratoryRateBaseline, unit: "rpm",
                                    higherIsBetter: false, decimals: true)
-            StatTile(title: "Respiración", value: day?.respiratoryRate.map { String(format: "%.1f", $0) } ?? "—", unit: "rpm",
+            StatTile(title: "Respiración", value: day?.respiratoryRate.map { dec1($0) } ?? "—", unit: "rpm",
                      note: rrNote?.0, noteColor: rrNote?.1 ?? .secondary) {
                 Sparkline(values: model.days.suffix(7).map(\.respiratoryRate), color: .teal)
             }
-            StatTile(title: "Temperatura", value: day?.wristTempDelta.map { String(format: "%+.1f", $0) } ?? "—", unit: "°C",
+            StatTile(title: "Temperatura", value: day?.wristTempDelta.map { dec1Signed($0) } ?? "—", unit: "°C",
                      note: day?.wristTempDelta.map { abs($0) < 0.5 ? "Normal" : "Fuera de lo normal" },
                      noteColor: (day?.wristTempDelta ?? 0) >= 0.5 ? .orange : .secondary) {
                 Sparkline(values: model.days.suffix(7).map(\.wristTempDelta), color: .orange)

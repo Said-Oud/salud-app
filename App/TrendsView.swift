@@ -149,13 +149,13 @@ struct TrendChart: View {
                         .cornerRadius(4)
                         .opacity(picked == nil || picked?.date == p.date ? 1 : 0.35)
                 } else {
-                    AreaMark(x: .value("Día", p.date, unit: .day), y: .value("Valor", p.value))
-                        .foregroundStyle(LinearGradient(colors: [series.color.opacity(0.22), series.color.opacity(0)],
-                                                        startPoint: .top, endPoint: .bottom))
-                        .interpolationMethod(.monotone)
+                    // Sin área: rellenaría hasta 0 y aplastaría la curva.
                     LineMark(x: .value("Día", p.date, unit: .day), y: .value("Valor", p.value), series: .value("Serie", "dato"))
-                        .foregroundStyle(series.color.opacity(0.55))
+                        .foregroundStyle(series.color.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    PointMark(x: .value("Día", p.date, unit: .day), y: .value("Valor", p.value))
+                        .foregroundStyle(series.color.opacity(0.6))
+                        .symbolSize(14)
                         .interpolationMethod(.monotone)
                 }
             }
