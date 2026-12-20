@@ -26,6 +26,11 @@ final class PulsoUITests: XCTestCase {
         assertAlive(app, context)
     }
 
+    /// El orbe agrupa su texto en un solo elemento: se busca cualquier cosa cuya etiqueta diga "Recuperación".
+    private func recovery(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Recuperación'")).firstMatch
+    }
+
     private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         let inBar = app.tabBars.buttons[name]
         return inBar.exists ? inBar : app.buttons[name].firstMatch
@@ -33,7 +38,7 @@ final class PulsoUITests: XCTestCase {
 
     func testTabs() {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Recuperación"].waitForExistence(timeout: 5), "Hoy sin recuperación")
+        XCTAssertTrue(recovery(app).waitForExistence(timeout: 5), "Hoy sin recuperación")
         scrollThrough(app, "Hoy")
         for name in ["Tendencias", "Ajustes", "Hoy"] {
             let button = tab(app, name)
@@ -55,7 +60,7 @@ final class PulsoUITests: XCTestCase {
     func testThemes() {
         for theme in ["suave", "nocturno", "minimal"] {
             let app = launch(["-theme", theme])
-            XCTAssertTrue(app.staticTexts["Recuperación"].waitForExistence(timeout: 5), "tema \(theme) vacío")
+            XCTAssertTrue(recovery(app).waitForExistence(timeout: 5), "tema \(theme) vacío")
             scrollThrough(app, "tema \(theme)")
             app.terminate()
         }
@@ -93,6 +98,20 @@ final class PulsoUITests: XCTestCase {
         start.tap()
         sleep(4)
         assertAlive(app, "respirando")
+    }
+
+    /// Tocar una tarjeta de la cuadrícula abre su detalle (con la transición de zoom) y se puede volver.
+    func testMetricTileOpensDetail() {
+        let app = launch()
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Esfuerzo'")).firstMatch
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "no está la tarjeta de esfuerzo")
+        tile.tap()
+        sleep(1)
+        assertAlive(app, "detalle de esfuerzo")
+        let back = app.navigationBars.buttons.firstMatch
+        if back.waitForExistence(timeout: 3) { back.tap() }
+        assertAlive(app, "volver a Hoy")
     }
 
     func testJournalOpens() {

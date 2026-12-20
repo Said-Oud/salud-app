@@ -57,8 +57,11 @@ struct TintedBackground: View {
             switch theme {
             case .suave:
                 (dark ? Color(red: 0.07, green: 0.06, blue: 0.16) : Color(.systemGroupedBackground))
+                // Cielo de la hora del día detrás del color de la recuperación.
+                LinearGradient(colors: [Sky.color().opacity(dark ? 0.25 : 0.3), Sky.color().opacity(0)],
+                               startPoint: .topTrailing, endPoint: .center)
                 LinearGradient(colors: [tint.opacity(dark ? 0.55 : 0.32), tint.opacity(0)],
-                               startPoint: .top, endPoint: .center)
+                               startPoint: .topLeading, endPoint: .center)
             case .nocturno:
                 Color.black
                 RadialGradient(colors: [tint.opacity(0.35), tint.opacity(0)], center: .top, startRadius: 0, endRadius: 420)

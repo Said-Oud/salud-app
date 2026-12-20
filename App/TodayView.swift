@@ -6,6 +6,8 @@ struct TodayView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openURL) private var openURL
     @State private var path: [Route] = LaunchOptions.route.map { [$0] } ?? []
+    @Environment(\.appTheme) private var theme
+    @Namespace private var zoom
 
     private var day: DayScores? { model.today }
     private var tint: Color { Metric.recovery.color(day) == .gray ? .blue : Metric.recovery.color(day) }
@@ -18,6 +20,12 @@ struct TodayView: View {
                         hero
                         if model.needsAuthorization && !model.demoMode { authCard }
                         statusLine
+                        if day?.recovery == nil, !model.days.isEmpty {
+                            CalibratingCard(nights: model.days.suffix(30).compactMap(\.hrv).count)
+                        }
+                        if model.days.count >= 3 {
+                            Card { WeekStrip(days: model.days) }
+                        }
                         if let signals = day?.illnessSignals, !signals.isEmpty { illnessCard(signals) }
                         nowCard.id("ahora")
                         QuickActions()
@@ -68,6 +76,7 @@ struct TodayView: View {
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .metric(let m): MetricDetailView(metric: m)
+                    .navigationTransition(.zoom(sourceID: m, in: zoom))
                 case .healthspan: HealthspanView()
                 case .journal: JournalView()
                 case .breathe: BreatheView()
@@ -83,13 +92,24 @@ struct TodayView: View {
     private var hero: some View {
         VStack(spacing: 14) {
             NavigationLink(value: Route.metric(.recovery)) {
-                ArcGauge(progress: Double(day?.recovery ?? 0) / 100,
-                         color: tint,
-                         value: day?.recovery.map { "\($0)%" } ?? "—",
-                         caption: "Recuperación")
+                if theme == .minimal {
+                    ArcGauge(progress: Double(day?.recovery ?? 0) / 100,
+                             color: tint,
+                             value: day?.recovery.map { "\($0)%" } ?? "—",
+                             caption: "Recuperación")
+                } else {
+                    RecoveryOrb(progress: Double(day?.recovery ?? 0) / 100,
+                                color: tint,
+                                value: day?.recovery.map { "\($0)%" } ?? "—",
+                                caption: "Recuperación",
+                                restingHR: day?.restingHR)
+                }
             }
             .buttonStyle(.plain)
+            .matchedTransitionSource(id: Metric.recovery, in: zoom)
             .padding(.top, 8)
+
+            RecoveryReasons(day: day)
 
             VStack(spacing: 6) {
                 Text(Copy.headline(day?.recovery))
@@ -221,30 +241,20 @@ struct TodayView: View {
     // MARK: Métricas
 
     private var metricsCard: some View {
-        Card {
-            VStack(spacing: 4) {
-                NavigationLink(value: Route.metric(.sleep)) {
-                    MetricRow(metric: .sleep, day: day,
-                              subtitle: day?.sleep.map { "\(hours($0.asleep)) · \(Copy.sleepQuality(day?.sleepScore))" } ?? "Sin datos de anoche")
-                }
-                Divider().padding(.leading, 60)
-                NavigationLink(value: Route.metric(.strain)) {
-                    MetricRow(metric: .strain, day: day, subtitle: "Objetivo de hoy \(Copy.targetStrain(day?.recovery))")
-                }
-                Divider().padding(.leading, 60)
-                NavigationLink(value: Route.metric(.stress)) {
-                    MetricRow(metric: .stress, day: day,
-                              subtitle: day?.stress.map { "Media del día · \(Stress.label($0))" } ?? "Aún sin lecturas en reposo",
-                              subtitleColor: day?.stress.map(stressColor) ?? .secondary)
-                }
-                Divider().padding(.leading, 60)
-                NavigationLink(value: Route.metric(.energy)) {
-                    MetricRow(metric: .energy, day: day,
-                              subtitle: day?.batteryNow.map { "Batería \(Battery.label($0).lowercased())" } ?? "Sin datos de hoy")
-                }
-            }
-            .buttonStyle(.plain)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            tile(.sleep, day?.sleep.map { "\(hours($0.asleep)) · \(Copy.sleepQuality(day?.sleepScore))" } ?? "Sin datos de anoche")
+            tile(.strain, "Objetivo \(Copy.targetStrain(day?.recovery))")
+            tile(.stress, day?.stress.map { "Media · \(Stress.label($0))" } ?? "Sin lecturas en reposo")
+            tile(.energy, day?.batteryNow.map { "Batería \(Battery.label($0).lowercased())" } ?? "Sin datos de hoy")
         }
+    }
+
+    private func tile(_ m: Metric, _ subtitle: String) -> some View {
+        NavigationLink(value: Route.metric(m)) {
+            MetricTile(metric: m, day: day, history: model.days, subtitle: subtitle)
+        }
+        .buttonStyle(.plain)
+        .matchedTransitionSource(id: m, in: zoom)
     }
 
     @ViewBuilder private var tonightCard: some View {
