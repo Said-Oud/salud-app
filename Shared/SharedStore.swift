@@ -1,15 +1,7 @@
 import Foundation
+import HealthCore
 
-/// Último resumen de salud, compartido entre la app y el widget mediante el App Group.
-struct HealthSnapshot: Codable, Equatable {
-    var hrv: Double?          // ms (SDNN)
-    var hrvDate: Date?
-    var restingHR: Double?    // lpm
-    var updated: Date
-
-    static let empty = HealthSnapshot(hrv: nil, hrvDate: nil, restingHR: nil, updated: .distantPast)
-}
-
+/// Datos compartidos entre la app y el widget mediante el App Group.
 enum SharedStore {
     /// SideStore renombra los App Groups al firmar y deja los nombres reales en ALTAppGroups.
     static var groupID: String {
@@ -17,22 +9,39 @@ enum SharedStore {
             ?? "group.es.saiid.pulso"
     }
 
-    static var defaults: UserDefaults? { UserDefaults(suiteName: groupID) }
+    static var defaults: UserDefaults { UserDefaults(suiteName: groupID) ?? .standard }
 
     static var containerAvailable: Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil
     }
 
-    private static let key = "snapshot"
+    private static let daysKey = "days.v1"
+    private static let profileKey = "profile.v1"
+    private static let demoKey = "demo"
 
-    static func save(_ snapshot: HealthSnapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        defaults?.set(data, forKey: key)
+    static func saveDays(_ days: [DayScores]) {
+        if let data = try? JSONEncoder().encode(days) { defaults.set(data, forKey: daysKey) }
     }
 
-    static func load() -> HealthSnapshot {
-        guard let data = defaults?.data(forKey: key),
-              let snapshot = try? JSONDecoder().decode(HealthSnapshot.self, from: data) else { return .empty }
-        return snapshot
+    static func loadDays() -> [DayScores] {
+        guard let data = defaults.data(forKey: daysKey),
+              let days = try? JSONDecoder().decode([DayScores].self, from: data) else { return [] }
+        return days
+    }
+
+    static var profile: Profile {
+        get {
+            guard let data = defaults.data(forKey: profileKey),
+                  let p = try? JSONDecoder().decode(Profile.self, from: data) else { return Profile() }
+            return p
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: profileKey) }
+        }
+    }
+
+    static var demoMode: Bool {
+        get { defaults.bool(forKey: demoKey) }
+        set { defaults.set(newValue, forKey: demoKey) }
     }
 }

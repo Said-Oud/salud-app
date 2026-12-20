@@ -5,12 +5,16 @@ options:
   deploymentTarget:
     iOS: "26.0"
     watchOS: "26.0"
+packages:
+  HealthCore:
+    path: Packages/HealthCore
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Se firma después con ldid; SideStore pone la firma definitiva.
+    # Firma ad hoc en CI; SideStore pone la firma definitiva.
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
@@ -26,6 +30,8 @@ targets:
       properties:
         CFBundleDisplayName: Pulso
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [pulso]
         NSHealthShareUsageDescription: Pulso lee tu frecuencia cardiaca, HRV y sueño para calcular estrés y recuperación.
         NSHealthUpdateUsageDescription: Pulso puede guardar sesiones de respiración en Salud.
     entitlements:
@@ -33,6 +39,7 @@ targets:
       properties:
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
+        com.apple.developer.healthkit.background-delivery: true
         com.apple.security.application-groups: [group.es.saiid.pulso]
     settings:
       base:
@@ -40,7 +47,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: PulsoWidget
-      - target: PulsoWatch
+      - package: HealthCore
+      # App del reloj fuera de la IPA mientras watchOS rechace perfiles gratuitos por sincronización (error 111)
 
   PulsoWidget:
     type: app-extension
@@ -59,6 +67,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: es.saiid.pulso.widget
+    dependencies:
+      - package: HealthCore
 
   PulsoWatch:
     type: application
@@ -89,4 +99,3 @@ schemes:
       targets:
         Pulso: all
         PulsoWidget: all
-        PulsoWatch: all
