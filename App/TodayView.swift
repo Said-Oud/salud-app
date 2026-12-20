@@ -188,7 +188,7 @@ struct TodayView: View {
                         }
                         Text("Energía \(day?.batteryNow.map { Battery.label($0).lowercased() } ?? "sin datos")")
                             .font(.subheadline).foregroundStyle(.secondary)
-                        HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
                             liveStress
                             if let hr = model.live?.heartRate {
                                 Label("\(Int(hr)) lpm", systemImage: "heart.fill")
@@ -206,7 +206,7 @@ struct TodayView: View {
 
     @ViewBuilder private var liveStress: some View {
         if let live = model.live, live.isFresh, let s = live.stress {
-            Label("Estrés \(s) · \(Stress.label(s))", systemImage: "waveform.path.ecg")
+            Label("Estrés \(s) · \(Stress.label(s))", systemImage: "waveform.path.ecg").lineLimit(1)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(stressColor(s))
         } else if model.live?.moving == true {

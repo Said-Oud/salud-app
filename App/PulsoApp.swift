@@ -42,6 +42,8 @@ enum Route: Hashable {
 struct PulsoApp: App {
     @StateObject private var model = AppModel()
     @State private var tab = LaunchOptions.tab
+    @AppStorage(AppTheme.storageKey) private var themeRaw = LaunchOptions.value(after: "-theme") ?? AppTheme.suave.rawValue
+    private var theme: AppTheme { LaunchOptions.value(after: "-theme").flatMap(AppTheme.init(rawValue:)) ?? AppTheme(rawValue: themeRaw) ?? .suave }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -52,6 +54,9 @@ struct PulsoApp: App {
                 Tab("Ajustes", systemImage: "gearshape.fill", value: 2) { SettingsView() }
             }
             .environmentObject(model)
+            .environment(\.appTheme, theme)
+            .preferredColorScheme(theme.colorScheme)
+            .fontDesign(theme.fontDesign)
             .task { await model.refresh() }
             .task(id: scenePhase) {
                 while scenePhase == .active, !Task.isCancelled {

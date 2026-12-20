@@ -3,10 +3,27 @@ import HealthCore
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.suave.rawValue
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: 10) {
+                        ForEach(AppTheme.allCases) { theme in
+                            Button { withAnimation { themeRaw = theme.rawValue } } label: {
+                                ThemePreview(theme: theme, selected: themeRaw == theme.rawValue)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .sensoryFeedback(.selection, trigger: themeRaw)
+                } header: {
+                    Text("Aspecto")
+                } footer: {
+                    Text(AppTheme(rawValue: themeRaw)?.detail ?? "")
+                }
                 Section {
                     Stepper("Edad: \(model.profile.age)", value: $model.profile.age, in: 14...90)
                     Picker("Sexo", selection: $model.profile.sex) {
@@ -37,5 +54,42 @@ struct SettingsView: View {
             }
             .navigationTitle("Ajustes")
         }
+    }
+}
+
+/// Miniatura de cada tema: fondo, anillo y dos tarjetas.
+struct ThemePreview: View {
+    var theme: AppTheme
+    var selected: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                TintedBackground(tint: .green)
+                VStack(spacing: 5) {
+                    Circle().trim(from: 0, to: 0.7)
+                        .stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .rotationEffect(.degrees(126))
+                        .shadow(color: theme == .nocturno ? .green : .clear, radius: 4)
+                        .frame(width: 34, height: 34)
+                    ForEach(0..<2, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: theme == .minimal ? 4 : 7)
+                            .fill(CardFill())
+                            .frame(height: 16)
+                    }
+                }
+                .padding(8)
+            }
+            .frame(height: 104)
+            .clipShape(.rect(cornerRadius: 12))
+            .environment(\.appTheme, theme)
+            .environment(\.colorScheme, theme == .nocturno ? .dark : .light)
+            .overlay {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.accentColor : .secondary.opacity(0.3),
+                                                                 lineWidth: selected ? 2.5 : 1)
+            }
+            Text(theme.name).font(.caption.weight(selected ? .bold : .regular))
+        }
+        .frame(maxWidth: .infinity)
     }
 }

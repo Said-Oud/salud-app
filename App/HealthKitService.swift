@@ -403,7 +403,8 @@ final class HealthKitService {
             }
             store.execute(query)
         }
-        for type in background {
+        // También el pulso: así el widget de estrés se actualiza con la app cerrada (iOS lo limita a ~1 vez por hora).
+        for type in background + [HKQuantityType(.heartRate)] {
             store.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
         }
     }

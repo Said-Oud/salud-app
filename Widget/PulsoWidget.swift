@@ -1,6 +1,7 @@
 import SwiftUI
 import WidgetKit
 import HealthCore
+import Charts
 
 struct Entry: TimelineEntry {
     let date: Date
@@ -13,11 +14,11 @@ struct Provider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : Entry(date: .now, day: SharedStore.loadDays().last))
+        completion(context.isPreview ? placeholder(in: context) : Entry(date: .now, day: SharedStore.loadToday()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        let entry = Entry(date: .now, day: SharedStore.loadDays().last)
+        let entry = Entry(date: .now, day: SharedStore.loadToday())
         completion(Timeline(entries: [entry], policy: .after(.now.addingTimeInterval(30 * 60))))
     }
 }
@@ -105,6 +106,7 @@ struct PulsoWidgetBundle: WidgetBundle {
     var body: some Widget {
         PulsoWidget()
         PulsoAhoraWidget()
+        PulsoEstresWidget()
     }
 }
 
@@ -140,7 +142,7 @@ struct LiveProvider: TimelineProvider {
         completion(Timeline(entries: [current()], policy: .after(.now.addingTimeInterval(15 * 60))))
     }
     private func current() -> LiveEntry {
-        LiveEntry(date: .now, live: SharedStore.live, day: SharedStore.loadDays().last)
+        LiveEntry(date: .now, live: SharedStore.live, day: SharedStore.loadToday())
     }
 }
 
@@ -214,5 +216,147 @@ struct PulsoAhoraWidget: Widget {
         .configurationDisplayName("Pulso · Ahora")
         .description("Energía y estrés en directo.")
         .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+// MARK: - Estrés: ahora y a lo largo del día
+
+struct StressEntry: TimelineEntry {
+    let date: Date
+    let live: LiveState?
+    let points: [TimePoint]
+    let minutes: [Int]?
+    let average: Int?
+}
+
+struct StressProvider: TimelineProvider {
+    func placeholder(in context: Context) -> StressEntry {
+        let pts = (28..<80).map { TimePoint(minute: $0 * 15, value: Int(35 + 30 * sin(Double($0) / 4))) }
+        return StressEntry(date: .now, live: LiveState(stress: 34, heartRate: 66, battery: 70, date: .now),
+                           points: pts, minutes: [120, 300, 90, 20], average: 38)
+    }
+    func getSnapshot(in context: Context, completion: @escaping (StressEntry) -> Void) {
+        completion(context.isPreview ? placeholder(in: context) : current())
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<StressEntry>) -> Void) {
+        // La app la recarga en cuanto calcula un estrés nuevo; esto es solo por si no.
+        completion(Timeline(entries: [current()], policy: .after(.now.addingTimeInterval(15 * 60))))
+    }
+    private func current() -> StressEntry {
+        let today = SharedStore.loadToday()
+        // Pasada la medianoche, la línea de ayer ya no vale.
+        let isToday = today.map { Calendar.current.isDateInToday($0.date) } ?? false
+        return StressEntry(date: .now, live: SharedStore.live,
+                           points: isToday ? (today?.stressTimeline ?? []) : [],
+                           minutes: isToday ? today?.stressMinutes : nil,
+                           average: isToday ? today?.stress : nil)
+    }
+}
+
+struct StressWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: StressEntry
+
+    private var now: Int? { entry.live?.isFresh == true ? entry.live?.stress : nil }
+    /// Lo último disponible: la lectura en directo o el último tramo de 15 min.
+    private var shown: Int? { now ?? entry.points.last?.value }
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular:
+            Gauge(value: Double(shown ?? 0), in: 0...100) {
+                Image(systemName: "waveform.path.ecg")
+            } currentValueLabel: {
+                Text(shown.map { "\($0)" } ?? "—")
+            }
+            .gaugeStyle(.accessoryCircular)
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Estrés \(shown.map { "\($0) · \(Stress.label($0))" } ?? "—")").font(.headline).widgetAccentable()
+                bars(entry.points.suffix(24), monochrome: true).frame(height: 22)
+            }
+        case .systemMedium:
+            HStack(spacing: 14) {
+                summary.frame(width: 104, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    bars(entry.points, monochrome: false, fullDay: true)
+                    if let m = entry.minutes {
+                        HStack(spacing: 8) {
+                            legend(.teal, m[0]); legend(.green, m[1]); legend(.orange, m[2]); legend(.red, m[3])
+                        }
+                    }
+                }
+            }
+        default:
+            VStack(alignment: .leading, spacing: 6) {
+                summary
+                bars(entry.points.suffix(24), monochrome: false).frame(height: 34)
+            }
+        }
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label("Estrés", systemImage: "waveform.path.ecg").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(shown.map { "\($0)" } ?? "—")
+                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .foregroundStyle(shown.map(LiveView.color) ?? .secondary)
+                .contentTransition(.numericText())
+            Text(shown.map { Stress.label($0) } ?? "Sin lectura").font(.caption.weight(.semibold))
+            Text(now != nil ? (entry.live?.age ?? "") : (entry.average.map { "Media hoy \($0)" } ?? "Abre Pulso"))
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    static func short(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes)m" }
+        let rest = minutes % 60
+        return rest == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h\(rest)"
+    }
+
+    private func legend(_ color: Color, _ minutes: Int) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(Self.short(minutes))
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func bars(_ points: some Collection<TimePoint>, monochrome: Bool, fullDay: Bool = false) -> some View {
+        if points.isEmpty {
+            Text("Sin lecturas en reposo hoy").font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            let list = Array(points)
+            let lo = fullDay ? 0 : Double(list.first?.minute ?? 0) / 60 - 0.25
+            let hi = fullDay ? 24 : Double(list.last?.minute ?? 0) / 60 + 0.25
+            Chart(list) { p in
+                BarMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Estrés", max(p.value, 3)), width: .fixed(3))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(LiveView.color(p.value)))
+                    .clipShape(.capsule)
+            }
+            .chartYScale(domain: 0...100)
+            .chartXScale(domain: lo...max(hi, lo + 1))
+            .chartYAxis(.hidden)
+            .chartXAxis {
+                AxisMarks(values: fullDay ? [0.0, 6, 12, 18, 24] : [Double]()) { v in
+                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0))").font(.system(size: 9)) }
+                }
+            }
+        }
+    }
+}
+
+struct PulsoEstresWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "PulsoEstres", provider: StressProvider()) { entry in
+            StressWidgetView(entry: entry)
+                .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "pulso://estres"))
+        }
+        .configurationDisplayName("Pulso · Estrés")
+        .description("Tu estrés ahora y cada 15 minutos de hoy.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }

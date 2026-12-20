@@ -255,6 +255,11 @@ struct SleepDetailView: View {
                 .padding(.top, 8)
 
                 if let sleep = day?.sleep {
+                    if let stages = sleep.stages, stages.count > 2 {
+                        Card(title: "Fases de la noche", symbol: "chart.bar.xaxis") {
+                            Hypnogram(stages: stages)
+                        }
+                    }
                     LazyVGrid(columns: twoColumns, spacing: 12) {
                         StatTile(title: "Dormido", value: hours(sleep.asleep),
                                  note: day?.sleepNeed.map { "Necesitabas \(hours($0.total))" })
@@ -265,11 +270,6 @@ struct SleepDetailView: View {
                         StatTile(title: "Respiración", value: day?.respiratoryRate.map { dec1($0) } ?? "—", unit: "rpm", note: "Media de la noche")
                     }
 
-                    if let stages = sleep.stages, stages.count > 2 {
-                        Card(title: "Hipnograma", symbol: "chart.bar.xaxis") {
-                            Hypnogram(stages: stages)
-                        }
-                    }
                     if let c = day?.sleepConsistency {
                         StatTile(title: "Regularidad (4 noches)", value: "\(c)", unit: "%",
                                  note: c >= 80 ? "Horario muy constante" : (c >= 60 ? "Algo irregular" : "Horario irregular"),
@@ -334,36 +334,125 @@ struct SleepDetailView: View {
     }
 }
 
-/// Fases de la noche en el tiempo, como en la app Salud.
+/// Fases de la noche en el tiempo, como en la app Salud: una fila por fase, tramos redondeados
+/// y líneas finas que unen cada cambio de fase.
 struct Hypnogram: View {
     var stages: [SleepStage]
-    private let order = ["Despierto", "REM", "Ligero", "Profundo"]
+
+    /// Fila de cada fase (arriba despierto, abajo profundo).
+    static func row(_ k: SleepStage.Kind) -> Double {
+        switch k {
+        case .awake: 3
+        case .rem: 2
+        case .core: 1
+        case .deep: 0
+        }
+    }
+
+    static func color(_ k: SleepStage.Kind) -> Color {
+        switch k {
+        case .awake: .orange
+        case .rem: .cyan
+        case .core: .blue
+        case .deep: .indigo
+        }
+    }
+
+    private struct Transition: Identifiable {
+        var id: Date { time }
+        var time: Date
+        var from: Double
+        var to: Double
+    }
+
+    /// Une tramos seguidos de la misma fase y quita huecos de menos de un minuto.
+    private var merged: [SleepStage] {
+        var out: [SleepStage] = []
+        for s in stages.sorted(by: { $0.start < $1.start }) where s.end > s.start {
+            if let last = out.last, last.kind == s.kind, s.start.timeIntervalSince(last.end) < 60 {
+                out[out.count - 1].end = max(last.end, s.end)
+            } else {
+                out.append(s)
+            }
+        }
+        return out
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Chart(stages) { s in
-                RectangleMark(xStart: .value("Inicio", s.start), xEnd: .value("Fin", s.end),
-                              y: .value("Fase", s.kind.name), height: .ratio(0.8))
-                    .foregroundStyle(by: .value("Fase", s.kind.name))
-                    .clipShape(.rect(cornerRadius: 3))
+        let segs = merged
+        let transitions = zip(segs, segs.dropFirst()).compactMap { a, b -> Transition? in
+            b.start.timeIntervalSince(a.end) < 300 ? Transition(time: b.start, from: Self.row(a.kind), to: Self.row(b.kind)) : nil
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            Chart {
+                ForEach(transitions) { tr in
+                    RuleMark(x: .value("Hora", tr.time), yStart: .value("De", tr.from), yEnd: .value("A", tr.to))
+                        .foregroundStyle(.white.opacity(0.25))
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                }
+                ForEach(segs) { s in
+                    RectangleMark(xStart: .value("Inicio", s.start), xEnd: .value("Fin", max(s.end, s.start.addingTimeInterval(90))),
+                                  yStart: .value("Bajo", Self.row(s.kind) - 0.32), yEnd: .value("Alto", Self.row(s.kind) + 0.32))
+                        .foregroundStyle(Self.color(s.kind).gradient)
+                        .clipShape(.rect(cornerRadius: 4))
+                }
             }
-            .chartForegroundStyleScale(domain: order, range: [Color.orange, .cyan, .blue, .indigo])
-            .chartYScale(domain: order)
-            .chartLegend(.hidden)
+            .chartYScale(domain: -0.5...3.5)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [0.0, 1, 2, 3]) { v in
+                    AxisValueLabel {
+                        let k = [SleepStage.Kind.deep, .core, .rem, .awake][Int(v.as(Double.self) ?? 0)]
+                        Text(k.name).font(.caption2).foregroundStyle(Self.color(k))
+                    }
+                }
+            }
             .chartXAxis {
                 AxisMarks(values: .stride(by: .hour, count: 2)) { _ in
-                    AxisGridLine().foregroundStyle(.quaternary)
-                    AxisValueLabel(format: .dateTime.hour())
+                    AxisGridLine().foregroundStyle(.white.opacity(0.08))
+                    AxisValueLabel(format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
                 }
             }
-            .frame(height: 170)
-            if let first = stages.first?.start, let last = stages.last?.end {
-                HStack {
-                    Text(first.formatted(date: .omitted, time: .shortened))
-                    Spacer()
-                    Text(last.formatted(date: .omitted, time: .shortened))
+            .frame(height: 190)
+
+            StageShareBar(stages: segs)
+        }
+    }
+}
+
+/// Barra con el reparto de fases de la noche y sus porcentajes.
+struct StageShareBar: View {
+    var stages: [SleepStage]
+
+    private struct Share: Identifiable {
+        var kind: SleepStage.Kind
+        var seconds: TimeInterval
+        var id: Int { kind.rawValue }
+    }
+
+    var body: some View {
+        let totals = SleepStage.Kind.allCases.map { k in
+            Share(kind: k, seconds: stages.filter { $0.kind == k }.map { $0.end.timeIntervalSince($0.start) }.reduce(0, +))
+        }
+        let sum = max(totals.map(\.seconds).reduce(0, +), 1)
+        VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(totals.filter { $0.seconds > 0 }) { item in
+                        Hypnogram.color(item.kind)
+                            .frame(width: max(3, geo.size.width * item.seconds / sum - 2))
+                    }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .clipShape(.capsule)
+            }
+            .frame(height: 10)
+            HStack {
+                ForEach(totals) { item in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(item.kind.name).font(.caption2).foregroundStyle(Hypnogram.color(item.kind))
+                        Text("\(Int((item.seconds / sum * 100).rounded())) %").font(.caption.weight(.semibold).monospacedDigit())
+                    }
+                    if item.kind != .deep { Spacer() }
+                }
             }
         }
     }

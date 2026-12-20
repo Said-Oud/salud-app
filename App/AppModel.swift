@@ -145,6 +145,7 @@ final class AppModel: ObservableObject {
         live = state
         SharedStore.live = state
         WidgetCenter.shared.reloadTimelines(ofKind: "PulsoAhora")
+        WidgetCenter.shared.reloadTimelines(ofKind: "PulsoEstres")
     }
 
     private func startObserving() {
@@ -153,6 +154,8 @@ final class AppModel: ObservableObject {
         health.observeChanges { [weak self] type in
             if type == HKQuantityType(.heartRate) {
                 await self?.refreshLive()
+                // Con la app en segundo plano, recalcula también la línea de estrés del día para el widget.
+                if await UIApplication.shared.applicationState != .active { await self?.backgroundRefresh() }
             } else {
                 await self?.backgroundRefresh()
             }

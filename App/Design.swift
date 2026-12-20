@@ -1,18 +1,70 @@
 import SwiftUI
 import HealthCore
 
+// MARK: - Temas
+
+/// Aspecto de la app, a elegir en Ajustes.
+enum AppTheme: String, CaseIterable, Identifiable {
+    case suave, nocturno, minimal
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .suave: "Suave"
+        case .nocturno: "Nocturno"
+        case .minimal: "Minimal"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .suave: "Tonos pastel y tarjetas blancas, al estilo de Gentler Streak y Bevel."
+        case .nocturno: "Negro con colores neón y brillo, al estilo deportivo de Whoop."
+        case .minimal: "Limpio y sobrio, como la app Salud de Apple."
+        }
+    }
+
+    /// Nocturno siempre es oscuro; los demás siguen el ajuste del sistema.
+    var colorScheme: ColorScheme? { self == .nocturno ? .dark : nil }
+    var cardRadius: CGFloat { self == .minimal ? 14 : 24 }
+    var fontDesign: Font.Design { self == .minimal ? .default : .rounded }
+
+    static let storageKey = "theme"
+}
+
+private struct ThemeKey: EnvironmentKey {
+    static let defaultValue: AppTheme = .suave
+}
+
+extension EnvironmentValues {
+    var appTheme: AppTheme {
+        get { self[ThemeKey.self] }
+        set { self[ThemeKey.self] = newValue }
+    }
+}
+
 // MARK: - Estilo común
 
-/// Fondo con un degradado suave arriba, teñido del color del día.
+/// Fondo con un degradado arriba, teñido del color del día (según el tema).
 struct TintedBackground: View {
+    @Environment(\.appTheme) var theme
+    @Environment(\.colorScheme) var scheme
     var tint: Color
     var dark = false
 
     var body: some View {
         ZStack {
-            (dark ? Color(red: 0.07, green: 0.06, blue: 0.16) : Color(.systemGroupedBackground))
-            LinearGradient(colors: [tint.opacity(dark ? 0.55 : 0.32), tint.opacity(0)],
-                           startPoint: .top, endPoint: .center)
+            switch theme {
+            case .suave:
+                (dark ? Color(red: 0.07, green: 0.06, blue: 0.16) : Color(.systemGroupedBackground))
+                LinearGradient(colors: [tint.opacity(dark ? 0.55 : 0.32), tint.opacity(0)],
+                               startPoint: .top, endPoint: .center)
+            case .nocturno:
+                Color.black
+                RadialGradient(colors: [tint.opacity(0.35), tint.opacity(0)], center: .top, startRadius: 0, endRadius: 420)
+            case .minimal:
+                Color(.systemGroupedBackground)
+            }
         }
         .ignoresSafeArea()
     }
@@ -35,20 +87,32 @@ struct Card<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardFill(), in: .rect(cornerRadius: 24))
-        .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
+        .background(CardFill(), in: .rect(cornerRadius: theme.cardRadius))
+        .overlay {
+            if theme == .nocturno {
+                RoundedRectangle(cornerRadius: theme.cardRadius).strokeBorder(.white.opacity(0.08))
+            }
+        }
+        .shadow(color: .black.opacity(theme == .suave ? 0.06 : 0), radius: 12, y: 4)
     }
+
+    @Environment(\.appTheme) var theme
 }
 
 /// Relleno de tarjeta: blanco en claro, gris translúcido en oscuro (el negro puro no se distingue del fondo).
 struct CardFill: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
-        environment.colorScheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.92)
+        switch environment.appTheme {
+        case .nocturno: return Color(white: 0.085)
+        case .minimal: return environment.colorScheme == .dark ? Color(white: 0.11) : .white
+        case .suave: return environment.colorScheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.92)
+        }
     }
 }
 
 /// Indicador grande en arco de 270°, con el número en el centro.
 struct ArcGauge: View {
+    @Environment(\.appTheme) var theme
     var progress: Double
     var color: Color
     var value: String
@@ -65,10 +129,11 @@ struct ArcGauge: View {
                                         startAngle: .degrees(0), endAngle: .degrees(270)),
                         style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round))
                 .rotationEffect(.degrees(135))
+                .shadow(color: theme == .nocturno ? color.opacity(0.8) : .clear, radius: 12)
                 .animation(.spring(duration: 0.9), value: progress)
             VStack(spacing: 2) {
                 Text(value)
-                    .font(.system(size: size * 0.27, weight: .bold, design: .rounded))
+                    .font(.system(size: size * 0.27, weight: theme == .minimal ? .semibold : .bold, design: theme.fontDesign))
                     .contentTransition(.numericText())
                 Text(caption)
                     .font(.subheadline.weight(.medium))

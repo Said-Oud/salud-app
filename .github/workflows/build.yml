@@ -143,6 +143,10 @@ jobs:
           shot 01e-hoy-edad light -tab 0 -scroll edad
           shot 08-hoy-oscuro dark -tab 0
           shot 08b-hoy-oscuro-abajo dark -tab 0 -bottom
+          shot 13-tema-nocturno light -tab 0 -theme nocturno
+          shot 13b-tema-nocturno-sueno light -detail sleep -theme nocturno
+          shot 14-tema-minimal light -tab 0 -theme minimal
+          shot 14b-tema-minimal-abajo light -tab 0 -bottom -theme minimal
           ls -la capturas
 
       - uses: actions/upload-artifact@v4

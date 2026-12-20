@@ -19,14 +19,41 @@ enum SharedStore {
     private static let profileKey = "profile.v1"
     private static let demoKey = "demo"
 
+    private static let todayKey = "today.v1"
+
+    /// Todos los días van a un fichero del contenedor compartido: con 90 días y las series de cada uno
+    /// pasan de 1 MB, demasiado para UserDefaults (y el widget lo leería entero en cada actualización).
+    private static var daysFile: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)?
+            .appendingPathComponent("days.v2.json")
+    }
+
     static func saveDays(_ days: [DayScores]) {
-        if let data = try? JSONEncoder().encode(days) { defaults.set(data, forKey: daysKey) }
+        guard let data = try? JSONEncoder().encode(days) else { return }
+        if let url = daysFile, (try? data.write(to: url, options: .atomic)) != nil {
+            defaults.removeObject(forKey: daysKey)
+        } else {
+            defaults.set(data, forKey: daysKey)
+        }
+        // Copia ligera de hoy para los widgets (sin el pulso de 5 min ni el hipnograma).
+        if var today = days.last {
+            today.heartRate5m = nil
+            today.sleep?.stages = nil
+            today.healthspan?.factors = []
+            if let small = try? JSONEncoder().encode(today) { defaults.set(small, forKey: todayKey) }
+        }
     }
 
     static func loadDays() -> [DayScores] {
-        guard let data = defaults.data(forKey: daysKey),
-              let days = try? JSONDecoder().decode([DayScores].self, from: data) else { return [] }
+        let data = daysFile.flatMap { try? Data(contentsOf: $0) } ?? defaults.data(forKey: daysKey)
+        guard let data, let days = try? JSONDecoder().decode([DayScores].self, from: data) else { return [] }
         return days
+    }
+
+    /// El día más reciente, para los widgets. Si no hay copia ligera (versión anterior), lee todo.
+    static func loadToday() -> DayScores? {
+        if let data = defaults.data(forKey: todayKey), let d = try? JSONDecoder().decode(DayScores.self, from: data) { return d }
+        return loadDays().last
     }
 
     static var profile: Profile {
