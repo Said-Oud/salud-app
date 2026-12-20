@@ -74,3 +74,67 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "Pulso build ${{ github.run_number }}" \
             --notes "Commit ${{ github.sha }}"
+
+  # Abre la app en un iPhone simulado (modo demo) y saca capturas de cada pantalla.
+  capturas:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Herramientas
+        run: |
+          brew install xcodegen
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Compilar para el simulador
+        run: |
+          set -o pipefail
+          xcodegen generate
+          xcodebuild -project Pulso.xcodeproj -scheme Pulso -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:" build.log | sort -u | head -40; tail -n 20 build.log; exit 1; }
+
+      - name: Capturas
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/Pulso.app
+          DEV=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          ios=[(k,v) for k,v in d.items() if "iOS" in k]
+          ios.sort()
+          names=[x for k,v in ios[::-1] for x in v if x["name"].startswith("iPhone")]
+          pro=[x for x in names if "Pro" in x["name"] and "Max" not in x["name"]]
+          print((pro or names)[0]["udid"])')
+          echo "Simulador: $DEV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4
+          xcrun simctl install "$DEV" "$APP"
+          BID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+          mkdir -p capturas
+          shot() { # nombre, apariencia, argumentos...
+            name=$1; look=$2; shift 2
+            xcrun simctl ui "$DEV" appearance "$look"
+            xcrun simctl terminate "$DEV" "$BID" 2>/dev/null || true
+            xcrun simctl launch "$DEV" "$BID" -demo "$@"
+            sleep 6
+            xcrun simctl io "$DEV" screenshot "capturas/$name.png"
+          }
+          shot 01-hoy light -tab 0
+          shot 02-recuperacion light -detail recovery
+          shot 03-sueno light -detail sleep
+          shot 04-estres light -detail stress
+          shot 05-esfuerzo light -detail strain
+          shot 06-tendencias light -tab 1
+          shot 07-ajustes light -tab 2
+          shot 08-hoy-oscuro dark -tab 0
+          ls -la capturas
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: capturas

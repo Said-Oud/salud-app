@@ -4,12 +4,14 @@ import HealthCore
 
 struct TodayView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.openURL) private var openURL
+    @State private var path: [Metric] = LaunchOptions.detail.map { [$0] } ?? []
 
     private var day: DayScores? { model.today }
     private var tint: Color { Metric.recovery.color(day) == .gray ? .blue : Metric.recovery.color(day) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     hero
@@ -19,11 +21,21 @@ struct TodayView: View {
                                 .font(.headline)
                             Text("HRV, pulso, sueño, pasos y entrenamientos. Los datos no salen de tu iPhone.")
                                 .font(.subheadline).foregroundStyle(.secondary)
-                            Button { model.authTrigger.toggle() } label: {
-                                Text("Dar permiso a Salud").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            if model.authSheetFailed {
+                                Text("La ventana de permisos no se ha abierto. Dalos a mano: en Salud, toca tu foto › Privacidad › Apps › Pulso › Activar todo. Al volver, Pulso se recarga sola.")
+                                    .font(.subheadline)
+                                Button { openURL(URL(string: "x-apple-health://")!) } label: {
+                                    Text("Abrir Salud").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.pink)
+                            } else {
+                                Button { model.requestAuthorization() } label: {
+                                    Text("Dar permiso a Salud").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.pink)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.pink)
                         }
                     }
                     if let status = model.status {

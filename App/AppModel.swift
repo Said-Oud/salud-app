@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import WidgetKit
 import HealthCore
 
@@ -13,10 +14,12 @@ final class AppModel: ObservableObject {
     /// Falta dar permiso: la pantalla muestra el botón que abre la ventana de Salud.
     @Published var needsAuthorization = false
     @Published var authTrigger = false
+    /// La ventana de permisos no apareció (pasa con apps instaladas con SideStore): se explica cómo darlos a mano.
+    @Published var authSheetFailed = false
     @Published var profile = SharedStore.profile {
         didSet { SharedStore.profile = profile }
     }
-    @Published var demoMode = SharedStore.demoMode {
+    @Published var demoMode = SharedStore.demoMode || LaunchOptions.demo {
         didSet {
             SharedStore.demoMode = demoMode
             Task { await refresh() }
@@ -26,6 +29,15 @@ final class AppModel: ObservableObject {
     let health = HealthKitService()
     private var observing = false
     private var lastRefresh = Date.distantPast
+
+    /// Pide la ventana de permisos; si en 3 s la app sigue activa y sin permiso, es que no se ha mostrado.
+    func requestAuthorization() {
+        authTrigger.toggle()
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if needsAuthorization, UIApplication.shared.applicationState == .active { authSheetFailed = true }
+        }
+    }
 
     var today: DayScores? { days.last }
     var yesterday: DayScores? { days.dropLast().last }
