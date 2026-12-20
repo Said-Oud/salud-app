@@ -14,6 +14,7 @@ settings:
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
 targets:
   Pulso:
@@ -79,6 +80,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: es.saiid.pulso.watchkitapp
+        # Ultra 4 es arm64; sin la porción arm64_32, que el firmador de SideStore no maneja bien
+        ARCHS: arm64
 
 schemes:
   Pulso:

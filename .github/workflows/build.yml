@@ -43,6 +43,7 @@ jobs:
           codesign -f -s - --entitlements Watch/PulsoWatch.entitlements "$APP/Watch/PulsoWatch.app"
           codesign -f -s - --entitlements Widget/PulsoWidget.entitlements "$APP/PlugIns/PulsoWidget.appex"
           codesign -f -s - --entitlements App/Pulso.entitlements "$APP"
+          lipo -info "$APP/Watch/PulsoWatch.app/PulsoWatch"
           for b in "$APP" "$APP/PlugIns/PulsoWidget.appex" "$APP/Watch/PulsoWatch.app"; do
             echo "== $b"; codesign -d --entitlements - --xml "$b" | plutil -p -
           done
