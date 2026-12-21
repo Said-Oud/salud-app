@@ -78,7 +78,7 @@ struct RecoveryOrb: View {
                 Text(value)
                     .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                    .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                     .contentTransition(.numericText())
                 Text(caption)
                     .font(.subheadline.weight(.semibold))
@@ -103,29 +103,39 @@ struct RecoveryOrb: View {
 struct RecoveryReasons: View {
     var day: DayScores?
 
+    /// Efecto en la recuperación: ayuda, resta o apenas cambia.
+    enum Effect { case good, bad, neutral
+        var color: Color { switch self { case .good: .green; case .bad: .orange; case .neutral: .secondary } }
+    }
+
     private struct Reason: Identifiable {
         var id: String { text }
         var text: String
         var symbol: String
-        var good: Bool
+        var effect: Effect
     }
+
+    /// "+8" / "−3" / "0" con el signo menos tipográfico.
+    private func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : (v < 0 ? "−\(-v)" : "0") }
 
     private var reasons: [Reason] {
         guard let day else { return [] }
         var out: [Reason] = []
         if let hrv = day.hrv, let base = day.hrvBaseline, base > 0 {
             let pct = Int(((hrv / base - 1) * 100).rounded())
-            out.append(Reason(text: "HRV \(pct >= 0 ? "+" : "")\(pct) %", symbol: pct >= 0 ? "arrow.up" : "arrow.down", good: pct >= -5))
+            let effect: Effect = abs(pct) < 5 ? .neutral : (pct > 0 ? .good : .bad)
+            out.append(Reason(text: "HRV \(signed(pct)) %", symbol: pct == 0 ? "equal" : (pct > 0 ? "arrow.up" : "arrow.down"), effect: effect))
         }
         if let rhr = day.restingHR, let base = day.restingHRBaseline {
             let d = Int((rhr - base).rounded())
-            out.append(Reason(text: "Pulso \(d > 0 ? "+" : "")\(d) lpm", symbol: d > 0 ? "arrow.up" : "arrow.down", good: d <= 1))
+            let effect: Effect = abs(d) <= 1 ? .neutral : (d < 0 ? .good : .bad)
+            out.append(Reason(text: "Pulso \(signed(d)) lpm", symbol: d == 0 ? "equal" : (d > 0 ? "arrow.up" : "arrow.down"), effect: effect))
         }
         if let s = day.sleepScore {
-            out.append(Reason(text: "Sueño \(s)", symbol: "moon.fill", good: s >= 70))
+            out.append(Reason(text: "Sueño \(s)", symbol: "moon.fill", effect: s >= 70 ? .good : (s >= 50 ? .neutral : .bad)))
         }
         if let t = day.wristTempDelta, abs(t) >= 0.4 {
-            out.append(Reason(text: "Temp. \(dec1Signed(t)) °C", symbol: "thermometer.medium", good: false))
+            out.append(Reason(text: "Temp. \(dec1Signed(t)) °C", symbol: "thermometer.medium", effect: .bad))
         }
         return out
     }
@@ -139,8 +149,8 @@ struct RecoveryReasons: View {
                         .labelStyle(.titleAndIcon)
                         .lineLimit(1)
                         .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background((r.good ? Color.green : Color.orange).opacity(0.15), in: .capsule)
-                        .foregroundStyle(r.good ? Color.green : Color.orange)
+                        .background(r.effect.color.opacity(0.15), in: .capsule)
+                        .foregroundStyle(r.effect.color)
                 }
             }
             .minimumScaleFactor(0.8)

@@ -137,6 +137,8 @@ jobs:
           shot 01b-hoy-abajo light -tab 0 -bottom
           shot 01c-hoy-noche light -tab 0 -scroll noche
           shot 01d-hoy-estres light -tab 0 -scroll constantes
+          shot 01f-hoy-cuadricula light -tab 0 -scroll dia
+          shot 13c-tema-nocturno-cuadricula dark -tab 0 -scroll dia -theme nocturno
           shot 05b-energia light -detail energy
           shot 02-recuperacion light -detail recovery
           shot 03-sueno light -detail sleep
