@@ -258,22 +258,21 @@ struct MiniBars: View {
     var color: Color
     var maxValue: Double
 
-    private struct Bar: Identifiable {
-        var id: Int
-        var value: Double
-        var isLast: Bool
-    }
-
     var body: some View {
-        let bars = values.enumerated().map { i, v in Bar(id: i, value: v ?? 0, isLast: i == values.count - 1) }
-        Chart(bars) { b in
-            BarMark(x: .value("Día", b.id), y: .value("Valor", max(b.value, maxValue * 0.03)), width: .ratio(0.6))
-                .foregroundStyle(color.opacity(b.isLast ? 1 : 0.35))
-                .clipShape(.capsule)
+        GeometryReader { geo in
+            let n = max(values.count, 1)
+            let gap: CGFloat = 3
+            let w = max(2, (geo.size.width - gap * CGFloat(n - 1)) / CGFloat(n))
+            HStack(alignment: .bottom, spacing: gap) {
+                ForEach(Array(values.enumerated()), id: \.offset) { i, v in
+                    let ratio = min(max((v ?? 0) / max(maxValue, 1), 0.06), 1)
+                    Capsule()
+                        .fill(color.opacity(i == values.count - 1 ? 1 : (v == nil ? 0.12 : 0.35)))
+                        .frame(width: w, height: geo.size.height * ratio)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
         }
-        .chartYScale(domain: 0...maxValue)
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
         .accessibilityHidden(true)
     }
 }
