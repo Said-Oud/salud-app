@@ -150,6 +150,9 @@ jobs:
             done
             echo "::error::$name sigue en blanco tras un minuto"; return 1
           }
+          # La primera apertura tras instalar es muy lenta: se hace antes, para que no salga en la foto.
+          xcrun simctl launch "$DEV" "$BID" -demo
+          sleep 30
           shot 01-hoy light -tab 0
           shot 01b-hoy-abajo light -tab 0 -bottom
           shot 01c-hoy-noche light -tab 0 -scroll noche
