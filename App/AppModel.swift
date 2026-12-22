@@ -140,11 +140,13 @@ final class AppModel: ObservableObject {
         guard !demoMode, !needsAuthorization, force || Date.now.timeIntervalSince(lastLive) > 50 else { return }
         lastLive = .now
         guard let r = try? await health.liveReadings() else { return }
-        let stress = Stress.now(recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps,
-                                restingHR: today?.restingHR ?? today?.restingHRBaseline, reference: today?.stressReference)
+        let recovering = Stress.isRecovering(from: (today?.workouts ?? []).map(\.interval), at: .now)
+        let stress = recovering ? nil : Stress.now(
+            recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps,
+            restingHR: today?.restingHR ?? today?.restingHRBaseline, reference: today?.stressReference)
         let last = r.heartRate.last
         setLive(LiveState(stress: stress, heartRate: last?.value, battery: today?.batteryNow,
-                          date: last?.date ?? .now, moving: r.steps > 120))
+                          date: last?.date ?? .now, moving: r.steps > 120, recovering: recovering))
     }
 
     private func setLive(_ state: LiveState) {

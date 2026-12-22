@@ -104,6 +104,8 @@ struct LiveState: Codable, Equatable {
     /// Hora de la última lectura de pulso.
     var date: Date
     var moving = false
+    /// En la hora siguiente a un entrenamiento (opcional para poder leer lo guardado antes).
+    var recovering: Bool?
 
     /// Hace cuánto de la última lectura, en texto corto.
     var age: String {

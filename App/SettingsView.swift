@@ -3,55 +3,61 @@ import HealthCore
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.appTheme) private var theme
     @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.suave.rawValue
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack(spacing: 10) {
-                        ForEach(AppTheme.allCases) { theme in
-                            Button { withAnimation { themeRaw = theme.rawValue } } label: {
-                                ThemePreview(theme: theme, selected: themeRaw == theme.rawValue)
+                Group {
+                    Section {
+                        HStack(spacing: 8) {
+                            ForEach(AppTheme.allCases) { theme in
+                                Button { withAnimation { themeRaw = theme.rawValue } } label: {
+                                    ThemePreview(theme: theme, selected: themeRaw == theme.rawValue)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 4)
+                        .sensoryFeedback(.selection, trigger: themeRaw)
+                    } header: {
+                        Text("Aspecto")
+                    } footer: {
+                        Text(AppTheme(rawValue: themeRaw)?.detail ?? "")
+                    }
+                    Section {
+                        Stepper("Edad: \(model.profile.age)", value: $model.profile.age, in: 14...90)
+                        Picker("Sexo", selection: $model.profile.sex) {
+                            Text("Sin indicar").tag(Sex?.none)
+                            ForEach(Sex.allCases, id: \.self) { Text($0.name).tag(Sex?.some($0)) }
+                        }
+                        Stepper("Sueño necesario: \(model.profile.sleepNeedHours, specifier: "%.1f") h",
+                                value: $model.profile.sleepNeedHours, in: 5...11, step: 0.5)
+                        Button("Recalcular") { Task { await model.refresh() } }
+                    } footer: {
+                        Text("Si tienes la fecha de nacimiento y el sexo en tu ficha médica de Salud, Pulso los toma de ahí.")
+                    }
+                    Section {
+                        Toggle("Modo demo", isOn: $model.demoMode)
+                    } footer: {
+                        Text("Muestra datos inventados para probar la interfaz.")
+                    }
+                    Section("Diagnóstico") {
+                        LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "—")
+                        LabeledContent("App Group", value: SharedStore.groupID)
+                        LabeledContent("Contenedor compartido", value: SharedStore.containerAvailable ? "sí" : "no")
+                        LabeledContent("Salud disponible", value: HealthKitService.isAvailable ? "sí" : "no")
+                        LabeledContent("Días calculados", value: "\(model.days.count)")
+                        if let last = model.today?.date {
+                            LabeledContent("Último día", value: last.formatted(date: .abbreviated, time: .omitted))
                         }
                     }
-                    .padding(.vertical, 4)
-                    .sensoryFeedback(.selection, trigger: themeRaw)
-                } header: {
-                    Text("Aspecto")
-                } footer: {
-                    Text(AppTheme(rawValue: themeRaw)?.detail ?? "")
                 }
-                Section {
-                    Stepper("Edad: \(model.profile.age)", value: $model.profile.age, in: 14...90)
-                    Picker("Sexo", selection: $model.profile.sex) {
-                        Text("Sin indicar").tag(Sex?.none)
-                        ForEach(Sex.allCases, id: \.self) { Text($0.name).tag(Sex?.some($0)) }
-                    }
-                    Stepper("Sueño necesario: \(model.profile.sleepNeedHours, specifier: "%.1f") h",
-                            value: $model.profile.sleepNeedHours, in: 5...11, step: 0.5)
-                    Button("Recalcular") { Task { await model.refresh() } }
-                } footer: {
-                    Text("Si tienes la fecha de nacimiento y el sexo en tu ficha médica de Salud, Pulso los toma de ahí.")
-                }
-                Section {
-                    Toggle("Modo demo", isOn: $model.demoMode)
-                } footer: {
-                    Text("Muestra datos inventados para probar la interfaz.")
-                }
-                Section("Diagnóstico") {
-                    LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "—")
-                    LabeledContent("App Group", value: SharedStore.groupID)
-                    LabeledContent("Contenedor compartido", value: SharedStore.containerAvailable ? "sí" : "no")
-                    LabeledContent("Salud disponible", value: HealthKitService.isAvailable ? "sí" : "no")
-                    LabeledContent("Días calculados", value: "\(model.days.count)")
-                    if let last = model.today?.date {
-                        LabeledContent("Último día", value: last.formatted(date: .abbreviated, time: .omitted))
-                    }
-                }
+                .listRowBackground(theme == .cristal ? Rectangle().fill(.thinMaterial) : nil)
             }
+            .scrollContentBackground(theme == .cristal ? .hidden : .automatic)
+            .background { if theme == .cristal { TintedBackground(tint: .blue) } }
             .navigationTitle("Ajustes")
         }
     }
@@ -74,7 +80,12 @@ struct ThemePreview: View {
                         .frame(width: 34, height: 34)
                     ForEach(0..<2, id: \.self) { _ in
                         RoundedRectangle(cornerRadius: theme == .minimal ? 4 : 7)
-                            .fill(CardFill())
+                            .fill(theme == .cristal ? AnyShapeStyle(Color.white.opacity(0.45)) : AnyShapeStyle(CardFill()))
+                            .overlay {
+                                if theme == .cristal {
+                                    RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.9), lineWidth: 1)
+                                }
+                            }
                             .frame(height: 16)
                     }
                 }
@@ -88,7 +99,7 @@ struct ThemePreview: View {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.accentColor : .secondary.opacity(0.3),
                                                                  lineWidth: selected ? 2.5 : 1)
             }
-            Text(theme.name).font(.caption.weight(selected ? .bold : .regular))
+            Text(theme.name).font(.caption.weight(selected ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
     }

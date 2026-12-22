@@ -5,10 +5,14 @@ import HealthCore
 // MARK: - Accesos rápidos y tarjetas de Hoy
 
 struct QuickActions: View {
+    @Environment(\.appTheme) private var theme
+
     var body: some View {
-        HStack(spacing: 12) {
-            action("Respirar", "wind", .teal, .breathe)
-            action("Diario", "book.closed.fill", .purple, .journal)
+        GlassGroup {
+            HStack(spacing: 12) {
+                action("Respirar", "wind", .teal, .breathe)
+                action("Diario", "book.closed.fill", .purple, .journal)
+            }
         }
     }
 
@@ -18,9 +22,9 @@ struct QuickActions: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(CardFill(), in: .capsule)
                 .foregroundStyle(color)
-                .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+                .surface(.capsule, interactive: true)
+                .shadow(color: .black.opacity(theme == .cristal ? 0 : 0.05), radius: 8, y: 3)
         }
         .buttonStyle(.plain)
     }
@@ -294,8 +298,8 @@ struct JournalView: View {
                                 .lineLimit(2).multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(on ? AnyShapeStyle(Color.purple) : AnyShapeStyle(CardFill()), in: .rect(cornerRadius: 16))
                                 .foregroundStyle(on ? .white : .primary)
+                                .surface(.rect(cornerRadius: 16), tint: on ? .purple : nil, interactive: true)
                         }
                         .buttonStyle(.plain)
                         .disabled(model.demoMode)
@@ -382,6 +386,7 @@ struct BreatheView: View {
         }
     }
 
+    @Environment(\.appTheme) private var theme
     @State private var pattern: Pattern = .coherent
     @State private var minutes = 3
     @State private var startedAt: Date?
@@ -404,6 +409,9 @@ struct BreatheView: View {
                         .fill(RadialGradient(colors: [.teal.opacity(0.9), .mint.opacity(0.5)], center: .center, startRadius: 10, endRadius: 140))
                         .frame(width: 280, height: 280)
                         .scaleEffect(state.scale)
+                    if theme == .cristal {
+                        Color.clear.frame(width: 280 * state.scale, height: 280 * state.scale).glassEffect(.clear, in: .circle)
+                    }
                     VStack(spacing: 4) {
                         Text(state.label).font(.system(.title, design: .rounded, weight: .bold)).foregroundStyle(.white)
                         if let remaining = state.remaining {
@@ -420,12 +428,12 @@ struct BreatheView: View {
                 Button { startedAt = .now } label: {
                     Text("Empezar").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                 }
-                .buttonStyle(.borderedProminent).tint(.teal)
+                .actionButton().tint(.teal)
             } else {
                 Button { finish() } label: {
                     Text("Terminar").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                 }
-                .buttonStyle(.bordered).tint(.teal)
+                .actionButton(prominent: false).tint(.teal)
             }
         }
         .padding(20)

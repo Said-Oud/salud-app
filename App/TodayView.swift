@@ -124,8 +124,7 @@ struct TodayView: View {
                 Label("Esfuerzo recomendado: \(Copy.targetStrain(day?.recovery))", systemImage: "flame.fill")
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(tint.opacity(0.15), in: .capsule)
-                    .foregroundStyle(tint)
+                    .modifier(Pill(color: tint))
             }
         }
         .frame(maxWidth: .infinity)
@@ -162,7 +161,7 @@ struct TodayView: View {
         Button(action: action) {
             Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
         }
-        .buttonStyle(.borderedProminent)
+        .actionButton()
         .tint(.pink)
     }
 
@@ -232,6 +231,9 @@ struct TodayView: View {
         } else if model.live?.moving == true {
             Label("En movimiento", systemImage: "figure.walk")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
+        } else if model.live?.recovering == true {
+            Label("Recuperando del entreno", systemImage: "figure.cooldown").lineLimit(1)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
         } else {
             Label("Estrés: esperando pulso", systemImage: "waveform.path.ecg")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -241,11 +243,13 @@ struct TodayView: View {
     // MARK: Métricas
 
     private var metricsCard: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            tile(.sleep, day?.sleep.map { "\(hours($0.asleep)) · \(Copy.sleepQuality(day?.sleepScore))" } ?? "Sin datos de anoche")
-            tile(.strain, "Objetivo \(Copy.targetStrain(day?.recovery))")
-            tile(.stress, day?.stress.map { "Media · \(Stress.label($0))" } ?? "Sin lecturas en reposo")
-            tile(.energy, day?.batteryNow.map { "Batería \(Battery.label($0).lowercased())" } ?? "Sin datos de hoy")
+        GlassGroup {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                tile(.sleep, day?.sleep.map { "\(hours($0.asleep)) · \(Copy.sleepQuality(day?.sleepScore))" } ?? "Sin datos de anoche")
+                tile(.strain, "Objetivo \(Copy.targetStrain(day?.recovery))")
+                tile(.stress, day?.stress.map { "Media · \(Stress.label($0))" } ?? "Sin lecturas en reposo")
+                tile(.energy, day?.batteryNow.map { "Batería \(Battery.label($0).lowercased())" } ?? "Sin datos de hoy")
+            }
         }
     }
 
@@ -283,27 +287,29 @@ struct TodayView: View {
     }
 
     private var vitals: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            let hrvNote = deltaNote(current: day?.hrv, baseline: day?.hrvBaseline, unit: "ms", higherIsBetter: true)
-            StatTile(title: "HRV", value: day?.hrv.map { "\(Int($0))" } ?? "—", unit: "ms",
-                     note: hrvNote?.0, noteColor: hrvNote?.1 ?? .secondary) {
-                Sparkline(values: model.days.suffix(7).map(\.hrv), color: .pink)
-            }
-            let rhrNote = deltaNote(current: day?.restingHR, baseline: day?.restingHRBaseline, unit: "lpm", higherIsBetter: false)
-            StatTile(title: "FC reposo", value: day?.restingHR.map { "\(Int($0))" } ?? "—", unit: "lpm",
-                     note: rhrNote?.0, noteColor: rhrNote?.1 ?? .secondary) {
-                Sparkline(values: model.days.suffix(7).map(\.restingHR), color: .red)
-            }
-            let rrNote = deltaNote(current: day?.respiratoryRate, baseline: day?.respiratoryRateBaseline, unit: "rpm",
-                                   higherIsBetter: false, decimals: true)
-            StatTile(title: "Respiración", value: day?.respiratoryRate.map { dec1($0) } ?? "—", unit: "rpm",
-                     note: rrNote?.0, noteColor: rrNote?.1 ?? .secondary) {
-                Sparkline(values: model.days.suffix(7).map(\.respiratoryRate), color: .teal)
-            }
-            StatTile(title: "Temperatura", value: day?.wristTempDelta.map { dec1Signed($0) } ?? "—", unit: "°C",
-                     note: day?.wristTempDelta.map { abs($0) < 0.5 ? "Normal" : "Fuera de lo normal" },
-                     noteColor: (day?.wristTempDelta ?? 0) >= 0.5 ? .orange : .secondary) {
-                Sparkline(values: model.days.suffix(7).map(\.wristTempDelta), color: .orange)
+        GlassGroup {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                let hrvNote = deltaNote(current: day?.hrv, baseline: day?.hrvBaseline, unit: "ms", higherIsBetter: true)
+                StatTile(title: "HRV", value: day?.hrv.map { "\(Int($0))" } ?? "—", unit: "ms",
+                         note: hrvNote?.0, noteColor: hrvNote?.1 ?? .secondary) {
+                    Sparkline(values: model.days.suffix(7).map(\.hrv), color: .pink)
+                }
+                let rhrNote = deltaNote(current: day?.restingHR, baseline: day?.restingHRBaseline, unit: "lpm", higherIsBetter: false)
+                StatTile(title: "FC reposo", value: day?.restingHR.map { "\(Int($0))" } ?? "—", unit: "lpm",
+                         note: rhrNote?.0, noteColor: rhrNote?.1 ?? .secondary) {
+                    Sparkline(values: model.days.suffix(7).map(\.restingHR), color: .red)
+                }
+                let rrNote = deltaNote(current: day?.respiratoryRate, baseline: day?.respiratoryRateBaseline, unit: "rpm",
+                                       higherIsBetter: false, decimals: true)
+                StatTile(title: "Respiración", value: day?.respiratoryRate.map { dec1($0) } ?? "—", unit: "rpm",
+                         note: rrNote?.0, noteColor: rrNote?.1 ?? .secondary) {
+                    Sparkline(values: model.days.suffix(7).map(\.respiratoryRate), color: .teal)
+                }
+                StatTile(title: "Temperatura", value: day?.wristTempDelta.map { dec1Signed($0) } ?? "—", unit: "°C",
+                         note: day?.wristTempDelta.map { abs($0) < 0.5 ? "Normal" : "Fuera de lo normal" },
+                         noteColor: (day?.wristTempDelta ?? 0) >= 0.5 ? .orange : .secondary) {
+                    Sparkline(values: model.days.suffix(7).map(\.wristTempDelta), color: .orange)
+                }
             }
         }
     }

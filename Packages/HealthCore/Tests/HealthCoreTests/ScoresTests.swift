@@ -100,7 +100,7 @@ final class ScoresTests: XCTestCase {
         let hr = (0..<96).map { Sample(date: day + Double($0) * 900 + 60, value: 85) }
         let quarters = Stress.calmQuarters(day: day, heartRate: hr, stepsByQuarter: [40: 500],
                                            workouts: [Interval(start: day + 18 * 3600, end: day + 19 * 3600)],
-                                           sleep: Interval(start: day, end: day + 7 * 3600))
+                                           sleeps: [Interval(start: day, end: day + 7 * 3600)])
         let points = Stress.timeline(day: day, quarters: quarters, hrvSamples: [], restingHR: 58, reference: nil)
         XCTAssertEqual(points.count, 96 - 28 - 1 - 8) // el entrenamiento y la hora siguiente
         XCTAssertFalse(points.contains { $0.minute == 40 * 15 })
@@ -148,6 +148,26 @@ final class ScoresTests: XCTestCase {
         XCTAssertNotNil(Stress.now(recentHR: hr, recentHRV: [], recentSteps: 10, restingHR: 58, reference: nil, at: now))
         XCTAssertNil(Stress.now(recentHR: hr, recentHRV: [], recentSteps: 800, restingHR: 58, reference: nil, at: now))
         XCTAssertNil(Stress.now(recentHR: [], recentHRV: [], recentSteps: 0, restingHR: 58, reference: nil, at: now))
+    }
+
+    func testRecoveringAfterWorkout() {
+        let w = [Interval(start: day + 18 * 3600, end: day + 19 * 3600)]
+        XCTAssertFalse(Stress.isRecovering(from: w, at: day + 17.9 * 3600))
+        XCTAssertTrue(Stress.isRecovering(from: w, at: day + 18.5 * 3600))
+        XCTAssertTrue(Stress.isRecovering(from: w, at: day + 19.5 * 3600))
+        XCTAssertFalse(Stress.isRecovering(from: w, at: day + 20.1 * 3600))
+    }
+
+    func testSleepBeforeMidnightIsNotCalm() throws {
+        let inputs = (0..<2).map { i -> DayInput in
+            let d = Calendar.current.date(byAdding: .day, value: i - 1, to: day)!
+            let sleep = SleepSummary(start: d - 7200, end: d + 6 * 3600, inBed: 8 * 3600, asleep: 7.4 * 3600,
+                                     deep: 3600, rem: 1.5 * 3600, core: 4.9 * 3600, awake: 0.6 * 3600)
+            return DayInput(date: d, hrv: 60, restingHR: 55, sleep: sleep,
+                            heartRate: (0..<96).map { Sample(date: d + Double($0) * 900 + 60, value: 70) })
+        }
+        let first = try XCTUnwrap(ScoreEngine.compute(inputs, profile: Profile(age: 30), now: day + 20 * 3600).first)
+        XCTAssertEqual(first.stressTimeline?.map(\.minute).max(), 21 * 60 + 45)
     }
 
     // MARK: Batería

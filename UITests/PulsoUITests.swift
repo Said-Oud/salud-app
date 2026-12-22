@@ -58,7 +58,7 @@ final class PulsoUITests: XCTestCase {
     }
 
     func testThemes() {
-        for theme in ["suave", "nocturno", "minimal"] {
+        for theme in ["suave", "cristal", "nocturno", "minimal"] {
             let app = launch(["-theme", theme])
             XCTAssertTrue(recovery(app).waitForExistence(timeout: 5), "tema \(theme) vacío")
             scrollThrough(app, "tema \(theme)")
@@ -68,7 +68,7 @@ final class PulsoUITests: XCTestCase {
 
     func testThemePickerInSettings() {
         let app = launch(["-tab", "2"])
-        for name in ["Nocturno", "Minimal", "Suave"] {
+        for name in ["Liquid Glass", "Nocturno", "Minimal", "Suave"] {
             let option = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 5), "falta el tema \(name) en Ajustes")
             option.tap()

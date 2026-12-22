@@ -223,6 +223,13 @@ public enum Strain {
 
 public enum Stress {
     static let quarter: TimeInterval = 900
+    /// Lo que tarda el pulso en volver a lo normal tras entrenar.
+    static let cooldown: TimeInterval = 3600
+
+    /// Entrenando o en la hora siguiente: el pulso alto es del ejercicio, no estrés.
+    public static func isRecovering(from workouts: [Interval], at date: Date) -> Bool {
+        workouts.contains { $0.start <= date && $0.end.addingTimeInterval(cooldown) > date }
+    }
 
     /// Tu normal despierto y quieto. La FC en reposo y la HRV de la noche no valen como referencia:
     /// de día el pulso es siempre más alto y la HRV más baja, y todo parecería estrés.
@@ -264,15 +271,15 @@ public enum Stress {
     /// Se saltan los tramos con más de 120 pasos (movimiento ≠ estrés), los de entrenamiento y la hora siguiente
     /// (el pulso tarda en bajar) y las horas de sueño.
     static func calmQuarters(day: Date, heartRate: [Sample], stepsByQuarter: [Int: Double],
-                             workouts: [Interval], sleep: Interval?) -> [CalmQuarter] {
+                             workouts: [Interval], sleeps: [Interval]) -> [CalmQuarter] {
         let start = Calendar.current.startOfDay(for: day)
         let hrByQuarter = Sample.byQuarter(heartRate, dayStart: start)
         return (0..<96).compactMap { q in
             if (stepsByQuarter[q] ?? 0) > 120 { return nil }
             let from = start.addingTimeInterval(Double(q) * quarter)
             let to = from.addingTimeInterval(quarter)
-            if workouts.contains(where: { $0.start < to && $0.end.addingTimeInterval(3600) > from }) { return nil }
-            if let sleep, sleep.start < to, sleep.end > from { return nil }
+            if workouts.contains(where: { $0.start < to && $0.end.addingTimeInterval(cooldown) > from }) { return nil }
+            if sleeps.contains(where: { $0.start < to && $0.end > from }) { return nil }
             return mean((hrByQuarter[q] ?? []).map(\.value)).map { CalmQuarter(index: q, meanHR: $0) }
         }
     }
@@ -451,9 +458,11 @@ public enum ScoreEngine {
             let steps = input.stepsByQuarter.isEmpty
                 ? Dictionary(uniqueKeysWithValues: input.stepsByHour.flatMap { h, v in (0..<4).map { (h * 4 + $0, v / 4) } })
                 : input.stepsByQuarter
-            let sleepInterval = input.sleep.map { Interval(start: $0.start, end: $0.end) }
+            // También la noche siguiente: lo dormido antes de medianoche no es calma despierto.
+            let nextSleep = i + 1 < sorted.count ? sorted[i + 1].sleep : nil
+            let sleeps = [input.sleep, nextSleep].compactMap { $0 }.map { Interval(start: $0.start, end: $0.end) }
             let quarters = Stress.calmQuarters(day: input.date, heartRate: input.heartRate, stepsByQuarter: steps,
-                                               workouts: workoutIntervals, sleep: sleepInterval)
+                                               workouts: workoutIntervals, sleeps: sleeps)
             let reference = restingHR.map {
                 Stress.Reference.from(calmHR: calmHR.suffix(21).flatMap { $0 }, awakeHRV: awakeHRV.suffix(21).flatMap { $0 },
                                       restingHR: $0)

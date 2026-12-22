@@ -323,8 +323,10 @@ struct TrendsView: View {
                     .pickerStyle(.segmented)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Series.allCases) { s in chip(s) }
+                        GlassGroup {
+                            HStack(spacing: 8) {
+                                ForEach(Series.allCases) { s in chip(s) }
+                            }
                         }
                         .padding(.vertical, 2)
                     }
@@ -348,8 +350,8 @@ struct TrendsView: View {
             Text(s.rawValue)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(series == s ? AnyShapeStyle(s.color) : AnyShapeStyle(CardFill()), in: .capsule)
                 .foregroundStyle(series == s ? .white : .primary)
+                .surface(.capsule, tint: series == s ? s.color : nil, interactive: true)
         }
         .buttonStyle(.plain)
     }

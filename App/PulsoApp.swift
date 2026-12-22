@@ -53,6 +53,7 @@ struct PulsoApp: App {
                 Tab("Tendencias", systemImage: "chart.xyaxis.line", value: 1) { TrendsView() }
                 Tab("Ajustes", systemImage: "gearshape.fill", value: 2) { SettingsView() }
             }
+            .tabBarMinimizeBehavior(theme == .cristal ? .onScrollDown : .automatic)
             .environmentObject(model)
             .environment(\.appTheme, theme)
             .preferredColorScheme(theme.colorScheme)

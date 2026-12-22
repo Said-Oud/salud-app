@@ -74,6 +74,11 @@ struct RecoveryOrb: View {
             .scaleEffect(pulse)
             .shadow(color: color.opacity(0.45), radius: 24, y: 8)
 
+            // Lente de cristal que refracta las manchas de luz de debajo.
+            if theme == .cristal {
+                Color.clear.frame(width: core, height: core).glassEffect(.clear, in: .circle)
+            }
+
             VStack(spacing: 0) {
                 Text(value)
                     .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
@@ -94,6 +99,21 @@ struct RecoveryOrb: View {
             .offset(x: cos(angle) * radius, y: sin(angle) * radius)
             .blur(radius: 10)
             .blendMode(.plusLighter)
+    }
+}
+
+/// Etiqueta en cápsula: fondo del mismo color que el texto o, en Liquid Glass, cristal con el icono en color.
+struct Pill: ViewModifier {
+    @Environment(\.appTheme) private var theme
+    var color: Color
+
+    func body(content: Content) -> some View {
+        if theme == .cristal {
+            // Texto en primary: el color sobre cristal claro no da contraste suficiente.
+            content.foregroundStyle(.primary).glassEffect(.regular.tint(color.opacity(0.25)), in: .capsule)
+        } else {
+            content.background(color.opacity(0.15), in: .capsule).foregroundStyle(color)
+        }
     }
 }
 
@@ -149,8 +169,7 @@ struct RecoveryReasons: View {
                         .labelStyle(.titleAndIcon)
                         .lineLimit(1)
                         .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(r.effect.color.opacity(0.15), in: .capsule)
-                        .foregroundStyle(r.effect.color)
+                        .modifier(Pill(color: r.effect.color))
                 }
             }
             .minimumScaleFactor(0.8)
@@ -247,7 +266,7 @@ struct MetricTile: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardFill(), in: .rect(cornerRadius: 22))
+        .surface(.rect(cornerRadius: 22), interactive: true)
         .contentShape(.rect(cornerRadius: 22))
     }
 }

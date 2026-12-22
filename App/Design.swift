@@ -5,12 +5,13 @@ import HealthCore
 
 /// Aspecto de la app, a elegir en Ajustes.
 enum AppTheme: String, CaseIterable, Identifiable {
-    case suave, nocturno, minimal
+    case suave, cristal, nocturno, minimal
     var id: String { rawValue }
 
     var name: String {
         switch self {
         case .suave: "Suave"
+        case .cristal: "Liquid Glass"
         case .nocturno: "Nocturno"
         case .minimal: "Minimal"
         }
@@ -19,6 +20,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .suave: "Tonos pastel y tarjetas blancas, al estilo de Gentler Streak y Bevel."
+        case .cristal: "El cristal líquido de Apple: tarjetas y controles translúcidos que dejan pasar el color del fondo."
         case .nocturno: "Negro con colores neón y brillo, al estilo deportivo de Whoop."
         case .minimal: "Limpio y sobrio, como la app Salud de Apple."
         }
@@ -26,8 +28,14 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     /// Nocturno siempre es oscuro; los demás siguen el ajuste del sistema.
     var colorScheme: ColorScheme? { self == .nocturno ? .dark : nil }
-    var cardRadius: CGFloat { self == .minimal ? 14 : 24 }
-    var fontDesign: Font.Design { self == .minimal ? .default : .rounded }
+    var cardRadius: CGFloat {
+        switch self {
+        case .minimal: 14
+        case .cristal: 28
+        case .suave, .nocturno: 24
+        }
+    }
+    var fontDesign: Font.Design { self == .minimal || self == .cristal ? .default : .rounded }
 
     static let storageKey = "theme"
 }
@@ -62,6 +70,8 @@ struct TintedBackground: View {
                                startPoint: .topTrailing, endPoint: .center)
                 LinearGradient(colors: [tint.opacity(dark ? 0.55 : 0.32), tint.opacity(0)],
                                startPoint: .topLeading, endPoint: .center)
+            case .cristal:
+                GlassBackdrop(tint: tint, dark: dark || scheme == .dark)
             case .nocturno:
                 Color.black
                 RadialGradient(colors: [tint.opacity(0.35), tint.opacity(0)], center: .top, startRadius: 0, endRadius: 420)
@@ -70,6 +80,86 @@ struct TintedBackground: View {
             }
         }
         .ignoresSafeArea()
+    }
+}
+
+/// Manchas de color suaves detrás del cristal: sin algo que refractar, Liquid Glass se ve gris y plano.
+struct GlassBackdrop: View {
+    var tint: Color
+    var dark: Bool
+
+    var body: some View {
+        let base = dark ? Color(red: 0.04, green: 0.05, blue: 0.1) : Color(red: 0.95, green: 0.96, blue: 0.99)
+        let k = dark ? 0.55 : 0.5
+        let main = base.mix(with: tint, by: k)
+        let sky = base.mix(with: Sky.color(), by: k)
+        let cool = base.mix(with: .indigo, by: k * 0.6)
+        let warm = base.mix(with: .pink, by: k * 0.4)
+        MeshGradient(width: 3, height: 3,
+                     points: [[0, 0], [0.5, 0], [1, 0], [0, 0.45], [0.6, 0.4], [1, 0.55], [0, 1], [0.5, 1], [1, 1]],
+                     colors: [main, sky, sky, cool, main, warm, base, cool, main])
+    }
+}
+
+/// Superficie de tarjetas, botones y etiquetas: cristal en el tema Liquid Glass y relleno en los demás.
+struct Surface<S: Shape>: ViewModifier {
+    @Environment(\.appTheme) private var theme
+    var shape: S
+    /// Color cuando está seleccionado; nil usa el relleno normal de tarjeta.
+    var tint: Color?
+    /// Responde al dedo (solo para lo que se puede tocar).
+    var interactive = false
+
+    func body(content: Content) -> some View {
+        if theme == .cristal {
+            content.glassEffect(glass, in: shape)
+        } else {
+            content.background(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(CardFill()), in: shape)
+        }
+    }
+
+    private var glass: Glass {
+        let g = Glass.regular.tint(tint)
+        return interactive ? g.interactive() : g
+    }
+}
+
+/// Botón ancho principal o secundario: de cristal en Liquid Glass.
+struct ActionButtonStyle: ViewModifier {
+    @Environment(\.appTheme) private var theme
+    var prominent = true
+
+    func body(content: Content) -> some View {
+        switch (theme == .cristal, prominent) {
+        case (true, true): content.buttonStyle(.glassProminent)
+        case (true, false): content.buttonStyle(.glass)
+        case (false, true): content.buttonStyle(.borderedProminent)
+        case (false, false): content.buttonStyle(.bordered)
+        }
+    }
+}
+
+extension View {
+    func surface(_ shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
+        modifier(Surface(shape: shape, tint: tint, interactive: interactive))
+    }
+
+    func actionButton(prominent: Bool = true) -> some View {
+        modifier(ActionButtonStyle(prominent: prominent))
+    }
+}
+
+/// Agrupa piezas de cristal cercanas para que se dibujen en una sola pasada. En los demás temas no hace nada.
+struct GlassGroup<Content: View>: View {
+    @Environment(\.appTheme) private var theme
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if theme == .cristal {
+            GlassEffectContainer(spacing: 0) { content }
+        } else {
+            content
+        }
     }
 }
 
@@ -90,7 +180,7 @@ struct Card<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardFill(), in: .rect(cornerRadius: theme.cardRadius))
+        .surface(.rect(cornerRadius: theme.cardRadius))
         .overlay {
             if theme == .nocturno {
                 RoundedRectangle(cornerRadius: theme.cardRadius).strokeBorder(.white.opacity(0.08))
@@ -108,7 +198,7 @@ struct CardFill: ShapeStyle {
         switch environment.appTheme {
         case .nocturno: return Color(white: 0.085)
         case .minimal: return environment.colorScheme == .dark ? Color(white: 0.11) : .white
-        case .suave: return environment.colorScheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.92)
+        case .suave, .cristal: return environment.colorScheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.92)
         }
     }
 }
@@ -208,9 +298,11 @@ struct StatTile<Accessory: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardFill(), in: .rect(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+        .surface(.rect(cornerRadius: 20))
+        .shadow(color: .black.opacity(theme == .cristal ? 0 : 0.05), radius: 8, y: 3)
     }
+
+    @Environment(\.appTheme) var theme
 }
 
 extension StatTile where Accessory == EmptyView {

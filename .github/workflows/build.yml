@@ -75,6 +75,7 @@ jobs:
           path: Pulso.ipa
 
       - name: Publicar release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -158,6 +159,18 @@ jobs:
           shot 13b-tema-nocturno-sueno light -detail sleep -theme nocturno
           shot 14-tema-minimal light -tab 0 -theme minimal
           shot 14b-tema-minimal-abajo light -tab 0 -bottom -theme minimal
+          shot 15-cristal-hoy light -tab 0 -theme cristal
+          shot 15b-cristal-cuadricula light -tab 0 -scroll dia -theme cristal
+          shot 15c-cristal-abajo light -tab 0 -bottom -theme cristal
+          shot 15d-cristal-oscuro dark -tab 0 -theme cristal
+          shot 15e-cristal-oscuro-cuadricula dark -tab 0 -scroll dia -theme cristal
+          shot 15f-cristal-tendencias light -tab 1 -theme cristal
+          shot 15g-cristal-ajustes light -tab 2 -theme cristal
+          shot 15h-cristal-ajustes-oscuro dark -tab 2 -theme cristal
+          shot 15i-cristal-estres light -detail stress -theme cristal
+          shot 15j-cristal-diario light -detail diario -theme cristal
+          shot 15k-cristal-respira light -detail respira -theme cristal
+          shot 15l-cristal-sueno light -detail sleep -theme cristal
           ls -la capturas
 
       - name: Pruebas de interfaz (XCUITest en el simulador)
