@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel: mismo Xcode y sin la cola de los Mac arm64, que GitHub cancela a los 15 minutos.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
