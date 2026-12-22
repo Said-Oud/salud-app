@@ -5,7 +5,6 @@ import HealthCore
 struct TodayView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openURL) private var openURL
-    @State private var path: [Route] = LaunchOptions.route.map { [$0] } ?? []
     @Environment(\.appTheme) private var theme
     @Namespace private var zoom
 
@@ -13,7 +12,7 @@ struct TodayView: View {
     private var tint: Color { Metric.recovery.color(day) == .gray ? .blue : Metric.recovery.color(day) }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $model.todayPath) {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {

@@ -36,6 +36,17 @@ enum Route: Hashable {
         default: return nil
         }
     }
+
+    /// Pantallas que abre un widget: `pulso://estres`, `pulso://ahora`; `pulso://hoy` vuelve al inicio.
+    static func path(for url: URL) -> [Route]? {
+        guard url.scheme == "pulso" else { return nil }
+        switch url.host() {
+        case "estres": return [.metric(.stress)]
+        case "ahora": return [.metric(.energy)]
+        case "hoy": return []
+        default: return nil
+        }
+    }
 }
 
 @main
@@ -60,6 +71,11 @@ struct PulsoApp: App {
             .environment(\.glassTinted, glassTinted)
             .preferredColorScheme(theme.colorScheme)
             .fontDesign(theme.fontDesign)
+            .onOpenURL { url in
+                guard let path = Route.path(for: url) else { return }
+                model.todayPath = path
+                tab = 0
+            }
             .task { await model.refresh() }
             .task(id: scenePhase) {
                 while scenePhase == .active, !Task.isCancelled {

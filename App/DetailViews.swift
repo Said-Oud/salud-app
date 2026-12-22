@@ -179,7 +179,7 @@ struct GenericDetailView: View {
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                         .interpolationMethod(.monotone)
                 }
-                .chartXScale(domain: 6...24)
+                .chartXScale(domain: Double(min(6, (points.first?.minute ?? 360) / 60))...24)
                 .chartYScale(domain: 0...100)
                 .chartXAxis {
                     AxisMarks(values: [6, 12, 18, 24]) { v in
@@ -191,7 +191,7 @@ struct GenericDetailView: View {
             LazyVGrid(columns: twoColumns, spacing: 12) {
                 StatTile(title: "Al despertar", value: "\(points.first?.value ?? 0)", unit: "%", note: "Según tu recuperación")
                 StatTile(title: "Ahora", value: "\(points.last?.value ?? 0)", unit: "%",
-                         note: "\((points.last?.value ?? 0) - (points.first?.value ?? 0)) desde que te levantaste",
+                         note: "\(((points.last?.value ?? 0) - (points.first?.value ?? 0)).formatted(.number.sign(strategy: .always(includingZero: false)))) desde que te levantaste",
                          noteColor: (points.last?.value ?? 0) >= (points.first?.value ?? 0) ? .green : .orange)
             }
         }

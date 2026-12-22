@@ -45,7 +45,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Pulso.xcodeproj -scheme Pulso -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build build > build.log 2>&1 \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build > build.log 2>&1 \
             || { grep -E "error:" build.log | sort -u | head -40; tail -n 20 build.log; exit 1; }
           grep -E "warning:" build.log | sort -u | head -20 || true
           tail -n 3 build.log
@@ -173,6 +174,16 @@ jobs:
           shot 15m-cristal-tenido light -tab 0 -scroll dia -theme cristal -glassTinted YES
           shot 15l-cristal-sueno light -detail sleep -theme cristal
           ls -la capturas
+
+      # Miniaturas en el registro: permiten revisar el diseño sin descargar el artefacto.
+      - name: Miniaturas de Liquid Glass
+        run: |
+          mkdir -p mini
+          for f in capturas/15*.png capturas/07-ajustes.png capturas/01-hoy.png capturas/04-estres.png; do
+            n=$(basename "$f" .png)
+            sips -Z 1000 -s format jpeg -s formatOptions 55 "$f" --out "mini/$n.jpg" >/dev/null
+            echo "@@IMG $n"; base64 -b 3000 -i "mini/$n.jpg"; echo "@@END"
+          done
 
       - name: Pruebas de interfaz (XCUITest en el simulador)
         run: |

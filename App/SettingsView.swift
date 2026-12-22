@@ -7,6 +7,14 @@ struct SettingsView: View {
     @AppStorage(AppTheme.glassTintedKey) private var glassTinted = false
     @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.suave.rawValue
 
+    @State private var recalculation: Task<Void, Never>?
+
+    /// "0.3.0 (27)": el número entre paréntesis es el de la compilación publicada.
+    private static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] ?? "—") (\(info?["CFBundleVersion"] ?? "—"))"
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -42,7 +50,14 @@ struct SettingsView: View {
                         }
                         Stepper("Sueño necesario: \(model.profile.sleepNeedHours, specifier: "%.1f") h",
                                 value: $model.profile.sleepNeedHours, in: 5...11, step: 0.5)
-                        Button("Recalcular") { Task { await model.refresh() } }
+                        Button { Task { await model.refresh() } } label: {
+                            HStack {
+                                Text("Recalcular")
+                                Spacer()
+                                if model.isLoading { ProgressView() }
+                            }
+                        }
+                        .disabled(model.isLoading)
                     } footer: {
                         Text("Si tienes la fecha de nacimiento y el sexo en tu ficha médica de Salud, Pulso los toma de ahí.")
                     }
@@ -52,6 +67,7 @@ struct SettingsView: View {
                         Text("Muestra datos inventados para probar la interfaz.")
                     }
                     Section("Diagnóstico") {
+                        LabeledContent("Versión", value: Self.version)
                         LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "—")
                         LabeledContent("App Group", value: SharedStore.groupID)
                         LabeledContent("Contenedor compartido", value: SharedStore.containerAvailable ? "sí" : "no")
@@ -67,6 +83,14 @@ struct SettingsView: View {
             .scrollContentBackground(theme == .cristal ? .hidden : .automatic)
             .background { if theme == .cristal { TintedBackground(tint: .blue) } }
             .navigationTitle("Ajustes")
+            // Al cambiar edad, sexo o sueño se recalcula solo, cuando dejas de tocar.
+            .onChange(of: model.profile) {
+                recalculation?.cancel()
+                recalculation = Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    if !Task.isCancelled { await model.refresh() }
+                }
+            }
         }
     }
 }

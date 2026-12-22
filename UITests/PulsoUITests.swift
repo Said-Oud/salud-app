@@ -122,6 +122,15 @@ final class PulsoUITests: XCTestCase {
         assertAlive(app, "volver a Hoy")
     }
 
+    /// Tocar un widget abre su pantalla, estés donde estés.
+    func testWidgetLinksOpenTheirScreen() throws {
+        let app = launch(["-tab", "2"])
+        for (link, title) in [("pulso://estres", "Estrés"), ("pulso://ahora", "Energía")] {
+            app.open(try XCTUnwrap(URL(string: link)))
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(link) no abre \(title)")
+        }
+    }
+
     func testJournalOpens() {
         let app = launch(["-detail", "diario"])
         sleep(1)

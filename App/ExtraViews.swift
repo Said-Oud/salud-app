@@ -438,6 +438,9 @@ struct BreatheView: View {
         }
         .padding(20)
         .background { TintedBackground(tint: .teal) }
+        // Que la pantalla no se apague a mitad de la sesión.
+        .onChange(of: startedAt) { _, started in UIApplication.shared.isIdleTimerDisabled = started != nil }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .navigationTitle("Respirar")
         .navigationBarTitleDisplayMode(.inline)
     }

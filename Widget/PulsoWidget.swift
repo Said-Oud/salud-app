@@ -14,11 +14,11 @@ struct Provider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : Entry(date: .now, day: SharedStore.loadToday()))
+        completion(context.isPreview ? placeholder(in: context) : Entry(date: .now, day: SharedStore.loadCurrentDay()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        let entry = Entry(date: .now, day: SharedStore.loadToday())
+        let entry = Entry(date: .now, day: SharedStore.loadCurrentDay())
         completion(Timeline(entries: [entry], policy: .after(.now.addingTimeInterval(30 * 60))))
     }
 }
@@ -142,7 +142,7 @@ struct LiveProvider: TimelineProvider {
         completion(Timeline(entries: [current()], policy: .after(.now.addingTimeInterval(15 * 60))))
     }
     private func current() -> LiveEntry {
-        LiveEntry(date: .now, live: SharedStore.live, day: SharedStore.loadToday())
+        LiveEntry(date: .now, live: SharedStore.live, day: SharedStore.loadCurrentDay())
     }
 }
 
@@ -150,7 +150,7 @@ struct LiveView: View {
     @Environment(\.widgetFamily) private var family
     let entry: LiveEntry
 
-    private var battery: Int? { entry.day?.batteryNow ?? entry.live?.battery }
+    private var battery: Int? { entry.day?.batteryNow ?? (entry.live?.isFresh == true ? entry.live?.battery : nil) }
     private var stress: Int? { entry.live?.isFresh == true ? entry.live?.stress : nil }
     private var energyColor: Color { (battery ?? 0) >= 50 ? .mint : ((battery ?? 0) >= 25 ? .yellow : .red) }
 
@@ -187,7 +187,8 @@ struct LiveView: View {
                         Text("Estrés").font(.caption2).foregroundStyle(.secondary)
                         Text(stress.map { "\($0)" } ?? "—").font(.system(.title2, design: .rounded, weight: .bold))
                             .foregroundStyle(stress.map(Self.color) ?? .secondary)
-                        Text(stress.map { Stress.label($0) } ?? "Sin lectura").font(.caption2)
+                        Text(stress.map { Stress.label($0) } ?? (entry.live?.isFresh == true && entry.live?.recovering == true ? "Tras entrenar" : "Sin lectura"))
+                            .font(.caption2)
                     }
                 }
                 Label(entry.live?.heartRate.map { "\(Int($0)) lpm" } ?? "—", systemImage: "heart.fill")
@@ -243,13 +244,11 @@ struct StressProvider: TimelineProvider {
         completion(Timeline(entries: [current()], policy: .after(.now.addingTimeInterval(15 * 60))))
     }
     private func current() -> StressEntry {
-        let today = SharedStore.loadToday()
-        // Pasada la medianoche, la línea de ayer ya no vale.
-        let isToday = today.map { Calendar.current.isDateInToday($0.date) } ?? false
+        let today = SharedStore.loadCurrentDay()
         return StressEntry(date: .now, live: SharedStore.live,
-                           points: isToday ? (today?.stressTimeline ?? []) : [],
-                           minutes: isToday ? today?.stressMinutes : nil,
-                           average: isToday ? today?.stress : nil)
+                           points: today?.stressTimeline ?? [],
+                           minutes: today?.stressMinutes,
+                           average: today?.stress)
     }
 }
 

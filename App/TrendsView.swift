@@ -44,9 +44,9 @@ enum Series: String, CaseIterable, Identifiable {
 
     var unit: String {
         switch self {
-        case .recovery, .stress, .energy, .consistency: "%"
+        case .recovery, .energy, .consistency: "%"
         case .respiration: "rpm"
-        case .load, .strain, .steps: ""
+        case .load, .strain, .steps, .stress: ""
         case .hrv: "ms"
         case .rhr: "lpm"
         case .sleep: "h"

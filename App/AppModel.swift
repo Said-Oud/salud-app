@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published var live: LiveState? = SharedStore.live
     @Published var journal: [Date: Set<String>] = SharedStore.journal
     @Published var isLoading = false
+    /// Pantallas abiertas en Hoy; aquí para que un widget pueda abrir la suya desde cualquier pestaña.
+    @Published var todayPath: [Route] = LaunchOptions.route.map { [$0] } ?? []
     /// Paso en curso mientras carga ("Comprobando permisos…", "Leyendo Salud…").
     @Published var status: String?
     @Published var message: String?

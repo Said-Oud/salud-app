@@ -56,6 +56,11 @@ enum SharedStore {
         return loadDays().last
     }
 
+    /// Solo si es de hoy: pasada la medianoche, la recuperación y la energía de ayer ya no valen.
+    static func loadCurrentDay() -> DayScores? {
+        loadToday().flatMap { Calendar.current.isDateInToday($0.date) ? $0 : nil }
+    }
+
     static var profile: Profile {
         get {
             guard let data = defaults.data(forKey: profileKey),
