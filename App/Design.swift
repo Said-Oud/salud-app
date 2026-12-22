@@ -38,6 +38,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var fontDesign: Font.Design { self == .minimal || self == .cristal ? .default : .rounded }
 
     static let storageKey = "theme"
+    static let glassTintedKey = "glassTinted"
 }
 
 private struct ThemeKey: EnvironmentKey {
@@ -49,6 +50,9 @@ extension EnvironmentValues {
         get { self[ThemeKey.self] }
         set { self[ThemeKey.self] = newValue }
     }
+
+    /// Liquid Glass más opaco, para leer mejor (Ajustes › Cristal).
+    @Entry var glassTinted = false
 }
 
 // MARK: - Estilo común
@@ -109,6 +113,7 @@ struct Surface<S: Shape>: ViewModifier {
     var tint: Color?
     /// Responde al dedo (solo para lo que se puede tocar).
     var interactive = false
+    @Environment(\.glassTinted) private var tinted
 
     func body(content: Content) -> some View {
         if theme == .cristal {
@@ -119,7 +124,7 @@ struct Surface<S: Shape>: ViewModifier {
     }
 
     private var glass: Glass {
-        let g = Glass.regular.tint(tint)
+        let g = Glass.regular.tint(tint ?? (tinted ? Color(.systemBackground).opacity(0.6) : nil))
         return interactive ? g.interactive() : g
     }
 }
@@ -216,6 +221,9 @@ struct ArcGauge: View {
 
     var body: some View {
         ZStack {
+            if theme == .cristal {
+                Color.clear.frame(width: size * 0.8, height: size * 0.8).surface(.circle)
+            }
             Circle().trim(from: 0, to: 0.75)
                 .stroke(color.opacity(0.15), style: StrokeStyle(lineWidth: size * stroke, lineCap: .round))
                 .rotationEffect(.degrees(135))

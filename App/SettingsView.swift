@@ -4,6 +4,7 @@ import HealthCore
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.appTheme) private var theme
+    @AppStorage(AppTheme.glassTintedKey) private var glassTinted = false
     @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.suave.rawValue
 
     var body: some View {
@@ -21,6 +22,13 @@ struct SettingsView: View {
                         }
                         .padding(.vertical, 4)
                         .sensoryFeedback(.selection, trigger: themeRaw)
+                        if theme == .cristal {
+                            Picker("Cristal", selection: $glassTinted) {
+                                Text("Transparente").tag(false)
+                                Text("Teñido").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     } header: {
                         Text("Aspecto")
                     } footer: {

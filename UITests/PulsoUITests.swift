@@ -73,6 +73,14 @@ final class PulsoUITests: XCTestCase {
             XCTAssertTrue(option.waitForExistence(timeout: 5), "falta el tema \(name) en Ajustes")
             option.tap()
             assertAlive(app, "cambiando a \(name)")
+            if name == "Liquid Glass" {
+                for style in ["Teñido", "Transparente"] {
+                    let b = app.buttons[style].firstMatch
+                    XCTAssertTrue(b.waitForExistence(timeout: 5), "falta la opción \(style)")
+                    b.tap()
+                    assertAlive(app, "cristal \(style)")
+                }
+            }
         }
     }
 

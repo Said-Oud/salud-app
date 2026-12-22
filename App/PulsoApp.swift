@@ -44,6 +44,7 @@ struct PulsoApp: App {
     @State private var tab = LaunchOptions.tab
     @AppStorage(AppTheme.storageKey) private var themeRaw = LaunchOptions.value(after: "-theme") ?? AppTheme.suave.rawValue
     private var theme: AppTheme { LaunchOptions.value(after: "-theme").flatMap(AppTheme.init(rawValue:)) ?? AppTheme(rawValue: themeRaw) ?? .suave }
+    @AppStorage(AppTheme.glassTintedKey) private var glassTinted = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -56,6 +57,7 @@ struct PulsoApp: App {
             .tabBarMinimizeBehavior(theme == .cristal ? .onScrollDown : .automatic)
             .environmentObject(model)
             .environment(\.appTheme, theme)
+            .environment(\.glassTinted, glassTinted)
             .preferredColorScheme(theme.colorScheme)
             .fontDesign(theme.fontDesign)
             .task { await model.refresh() }

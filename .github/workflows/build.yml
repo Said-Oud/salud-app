@@ -170,6 +170,7 @@ jobs:
           shot 15i-cristal-estres light -detail stress -theme cristal
           shot 15j-cristal-diario light -detail diario -theme cristal
           shot 15k-cristal-respira light -detail respira -theme cristal
+          shot 15m-cristal-tenido light -tab 0 -scroll dia -theme cristal -glassTinted YES
           shot 15l-cristal-sueno light -detail sleep -theme cristal
           ls -la capturas
 
