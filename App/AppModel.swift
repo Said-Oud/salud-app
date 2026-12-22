@@ -79,12 +79,16 @@ final class AppModel: ObservableObject {
             apply(computed)
             // "Ahora" en demo: la última lectura de pulso del día y su estrés, para que cuadren.
             let lastHR = inputs.last?.heartRate.last { $0.date <= .now }
-            let live = lastHR.flatMap { hr in
+            // Igual que con datos reales: durante un entreno y la hora siguiente, el pulso alto no es estrés.
+            let recovering = lastHR.map { hr in
+                Stress.isRecovering(from: (computed.last?.workouts ?? []).map(\.interval), at: hr.date)
+            } ?? false
+            let live = recovering ? nil : lastHR.flatMap { hr in
                 Stress.now(recentHR: [hr], recentHRV: [], recentSteps: 0, restingHR: computed.last?.restingHR,
                            reference: computed.last?.stressReference, at: hr.date)
             }
             setLive(LiveState(stress: live, heartRate: lastHR?.value, battery: computed.last?.batteryNow,
-                              date: lastHR?.date ?? .now))
+                              date: lastHR?.date ?? .now, recovering: recovering))
             message = "Modo demo: datos inventados"
             return
         }

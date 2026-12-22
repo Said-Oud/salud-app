@@ -35,6 +35,11 @@ struct RecoveryOrb: View {
         return first + second
     }
 
+    /// Tono oscuro del propio color. El amarillo con negro se vuelve verdoso: se oscurece hacia ámbar.
+    private var scrim: Color {
+        color == .yellow ? Color(red: 0.45, green: 0.2, blue: 0) : color.mix(with: .black, by: 0.7)
+    }
+
     private func orb(time t: Double) -> some View {
         let pulse = 1 + 0.025 * beat(t)
         let core = size * 0.74
@@ -81,7 +86,7 @@ struct RecoveryOrb: View {
 
             // Sombra suave detrás del número: el blanco no se lee sobre el amarillo.
             Circle()
-                .fill(RadialGradient(colors: [.black.opacity(0.42), .black.opacity(0.3), .black.opacity(0)],
+                .fill(RadialGradient(colors: [scrim.opacity(0.62), scrim.opacity(0.45), scrim.opacity(0)],
                                      center: .center, startRadius: 0, endRadius: core * 0.5))
                 .frame(width: core, height: core)
 

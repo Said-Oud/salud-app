@@ -302,7 +302,8 @@ struct JournalView: View {
                                 .surface(.rect(cornerRadius: 16), tint: on ? .purple : nil, interactive: true)
                         }
                         .buttonStyle(.plain)
-                        .disabled(model.demoMode)
+                        // En demo no se edita, pero sin `disabled`: apagaría los textos.
+                        .allowsHitTesting(!model.demoMode)
                         .sensoryFeedback(.selection, trigger: on)
                     }
                 }

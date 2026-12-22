@@ -177,6 +177,8 @@ struct TrendChart: View {
             }
         }
         .chartYScale(domain: .automatic(includesZero: series.bars))
+        // Sitio para que la primera fecha no se salga de la tarjeta.
+        .chartXScale(range: .plotDimension(startPadding: points.count <= 8 ? 0 : 18, endPadding: 0))
         .chartXSelection(value: $selected)
         .chartXAxis {
             if points.count <= 8 {

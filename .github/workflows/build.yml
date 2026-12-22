@@ -142,7 +142,13 @@ jobs:
             xcrun simctl terminate "$DEV" "$BID" 2>/dev/null || true
             xcrun simctl launch "$DEV" "$BID" -demo -AppleLanguages "(es)" -AppleLocale es_ES "$@"
             sleep 6
-            xcrun simctl io "$DEV" screenshot "capturas/$name.png"
+            # Si aún está en blanco (PNG diminuto), espera a que la app termine de dibujarse.
+            for _ in $(seq 20); do
+              xcrun simctl io "$DEV" screenshot "capturas/$name.png"
+              [ "$(stat -f%z "capturas/$name.png")" -gt 150000 ] && return 0
+              sleep 3
+            done
+            echo "::error::$name sigue en blanco tras un minuto"; return 1
           }
           shot 01-hoy light -tab 0
           shot 01b-hoy-abajo light -tab 0 -bottom
