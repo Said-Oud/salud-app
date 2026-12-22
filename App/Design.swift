@@ -94,8 +94,9 @@ struct GlassBackdrop: View {
 
     var body: some View {
         let base = dark ? Color(red: 0.04, green: 0.05, blue: 0.1) : Color(red: 0.95, green: 0.96, blue: 0.99)
-        let k = dark ? 0.55 : 0.5
-        let main = base.mix(with: tint, by: k)
+        let k = dark ? 0.45 : 0.5
+        // El amarillo sobre fondo oscuro se vuelve verdoso: se lleva hacia el ámbar.
+        let main = base.mix(with: tint == .yellow ? Color.yellow.mix(with: .orange, by: 0.6) : tint, by: k)
         let sky = base.mix(with: Sky.color(), by: k)
         let cool = base.mix(with: .indigo, by: k * 0.6)
         let warm = base.mix(with: .pink, by: k * 0.4)

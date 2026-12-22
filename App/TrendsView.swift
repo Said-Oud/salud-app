@@ -184,7 +184,7 @@ struct TrendChart: View {
                     AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
                 }
             } else {
-                AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 5)) { _ in
                     AxisGridLine().foregroundStyle(.quaternary)
                     AxisValueLabel(format: .dateTime.day().month(.abbreviated))
                 }
@@ -330,6 +330,7 @@ struct TrendsView: View {
                         }
                         .padding(.vertical, 2)
                     }
+                    .scrollClipDisabled() // si no, recorta la sombra del cristal en un rectángulo
                     .sensoryFeedback(.selection, trigger: series)
 
                     Card {

@@ -408,7 +408,7 @@ struct Hypnogram: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .hour, count: 2)) { _ in
+                AxisMarks(preset: .aligned, values: .stride(by: .hour, count: 2)) { _ in
                     AxisGridLine().foregroundStyle(.white.opacity(0.08))
                     AxisValueLabel(format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
                 }

@@ -79,6 +79,12 @@ struct RecoveryOrb: View {
                 Color.clear.frame(width: core, height: core).glassEffect(.clear, in: .circle)
             }
 
+            // Sombra suave detrás del número: el blanco no se lee sobre el amarillo.
+            Circle()
+                .fill(RadialGradient(colors: [.black.opacity(0.42), .black.opacity(0.3), .black.opacity(0)],
+                                     center: .center, startRadius: 0, endRadius: core * 0.5))
+                .frame(width: core, height: core)
+
             VStack(spacing: 0) {
                 Text(value)
                     .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
@@ -87,7 +93,8 @@ struct RecoveryOrb: View {
                     .contentTransition(.numericText())
                 Text(caption)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
             }
         }
     }
@@ -105,6 +112,7 @@ struct RecoveryOrb: View {
 /// Etiqueta en cápsula: fondo del mismo color que el texto o, en Liquid Glass, cristal con el icono en color.
 struct Pill: ViewModifier {
     @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
     var color: Color
 
     func body(content: Content) -> some View {
@@ -112,7 +120,9 @@ struct Pill: ViewModifier {
             // Texto en primary: el color sobre cristal claro no da contraste suficiente.
             content.foregroundStyle(.primary).glassEffect(.regular.tint(color.opacity(0.25)), in: .capsule)
         } else {
-            content.background(color.opacity(0.15), in: .capsule).foregroundStyle(color)
+            // En claro se oscurece el texto: amarillo sobre amarillo pálido no se lee.
+            content.background(color.opacity(0.15), in: .capsule)
+                .foregroundStyle(scheme == .dark ? color : color.mix(with: .black, by: 0.35))
         }
     }
 }
