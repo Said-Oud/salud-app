@@ -106,6 +106,8 @@ public struct DayScores: Codable, Equatable, Sendable, Identifiable {
     public var recommendedBedtime: Date?
     public var stressTimeline: [TimePoint]?
     public var stressMinutes: [Int]?
+    /// Tu normal despierto y quieto con el que se compara el estrés de este día.
+    public var stressReference: Stress.Reference?
     public var battery: [TimePoint]?
     public var zoneMinutes: [Double]?
     public var workouts: [WorkoutInfo]?

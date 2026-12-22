@@ -204,9 +204,9 @@ struct GenericDetailView: View {
         case .strain:
             "Carga cardiovascular de 0 a 21. Cada minuto cuenta según tu zona de FC de reserva (entre tu FC en reposo y tu máxima): de 1 en la zona 1 a 5 en la zona 5. Cuanto más alto, más cuesta subir. La carga compara tu esfuerzo medio de 7 días con el de 28."
         case .stress:
-            "Cada 15 minutos en reposo: cuánto sube tu pulso sobre tu FC en reposo y, si hay lectura de HRV cerca, cuánto baja respecto a tu media. Se ignoran los ratos con entrenamiento, con más de 120 pasos o durmiendo. El estrés de ahora usa las lecturas de los últimos 15 minutos."
+            "Cada 15 minutos quieto: cuánto sube tu pulso sobre el que sueles tener despierto y sin moverte (tus últimos 21 días). Si hay una lectura de HRV cerca, sube o baja un poco la nota según tu HRV normal de día. Se ignoran los ratos con más de 120 pasos, los entrenamientos y la hora siguiente, y el sueño. Los primeros días usa una estimación hasta conocerte. El estrés de ahora usa las lecturas de los últimos 15 minutos."
         case .energy:
-            "Empiezas el día con la energía que marca tu recuperación. El esfuerzo y el estrés la gastan, los ratos de calma la recargan poco a poco y, despierto sin más datos, baja despacio."
+            "Empiezas el día con la energía que marca tu recuperación. El esfuerzo y el estrés la gastan, los ratos más tranquilos de lo habitual la recargan poco a poco y, despierto sin más datos, baja despacio."
         case .sleep:
             ""
         }

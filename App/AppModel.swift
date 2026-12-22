@@ -79,7 +79,7 @@ final class AppModel: ObservableObject {
             let lastHR = inputs.last?.heartRate.last { $0.date <= .now }
             let live = lastHR.flatMap { hr in
                 Stress.now(recentHR: [hr], recentHRV: [], recentSteps: 0, restingHR: computed.last?.restingHR,
-                           hrvHistory: computed.dropLast().compactMap(\.hrv), at: hr.date)
+                           reference: computed.last?.stressReference, at: hr.date)
             }
             setLive(LiveState(stress: live, heartRate: lastHR?.value, battery: computed.last?.batteryNow,
                               date: lastHR?.date ?? .now))
@@ -140,9 +140,8 @@ final class AppModel: ObservableObject {
         guard !demoMode, !needsAuthorization, force || Date.now.timeIntervalSince(lastLive) > 50 else { return }
         lastLive = .now
         guard let r = try? await health.liveReadings() else { return }
-        let hrvHistory = days.suffix(61).dropLast().compactMap(\.hrv)
         let stress = Stress.now(recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps,
-                                restingHR: today?.restingHR ?? today?.restingHRBaseline, hrvHistory: hrvHistory)
+                                restingHR: today?.restingHR ?? today?.restingHRBaseline, reference: today?.stressReference)
         let last = r.heartRate.last
         setLive(LiveState(stress: stress, heartRate: last?.value, battery: today?.batteryNow,
                           date: last?.date ?? .now, moving: r.steps > 120))
