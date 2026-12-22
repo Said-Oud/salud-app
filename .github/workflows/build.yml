@@ -91,8 +91,8 @@ jobs:
 
   # Abre la app en un iPhone simulado (modo demo) y saca capturas de cada pantalla.
   capturas:
-    runs-on: macos-15
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,7 +100,12 @@ jobs:
 
       - name: Herramientas
         run: |
-          brew install xcodegen
+          # Binario oficial: en Intel, Homebrew lo compilaría desde cero (9 minutos).
+          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
+          rm xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
           sudo xcode-select -s /Applications/Xcode_26.3.app
 
       - name: Compilar para el simulador
@@ -198,14 +203,6 @@ jobs:
             || { grep -E "error:|failed|Fatal|crash" uitest.log | sort -u | head -60; tail -n 40 uitest.log; exit 1; }
           grep -E "Test Case .*(passed|failed)|Executed" uitest.log | tail -n 20
 
-      # Detecta carreras de datos en el código concurrente. Aquí y no en `build`: en los Mac Intel falla al arrancar.
-      - name: Tests de HealthCore con Thread Sanitizer
-        if: always()
-        working-directory: Packages/HealthCore
-        run: |
-          set -o pipefail
-          swift test --sanitize=thread --skip testComputePerformance 2>&1 | tail -n 15
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -217,3 +214,19 @@ jobs:
         with:
           name: ui-tests-xcresult
           path: ui-tests.xcresult
+
+  # Detecta carreras de datos en el código concurrente. En arm64: en los Mac Intel falla al arrancar.
+  carreras:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tests de HealthCore con Thread Sanitizer
+        working-directory: Packages/HealthCore
+        run: |
+          set -o pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          swift test --sanitize=thread --skip testComputePerformance 2>&1 | tail -n 15
