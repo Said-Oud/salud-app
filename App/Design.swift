@@ -97,7 +97,8 @@ struct GlassBackdrop: View {
         let k = dark ? 0.45 : 0.5
         // El amarillo sobre fondo oscuro se vuelve verdoso: se lleva hacia el ámbar.
         let main = base.mix(with: tint == .yellow ? Color.yellow.mix(with: .orange, by: 0.6) : tint, by: k)
-        let sky = base.mix(with: Sky.color(), by: k)
+        // De noche y en claro, el cielo casi sin color: si es oscuro, iOS pone el título en blanco y no se lee al bajar.
+        let sky = base.mix(with: Sky.color(), by: !dark && Sky.isNight() ? 0.22 : k)
         let cool = base.mix(with: .indigo, by: k * 0.6)
         let warm = base.mix(with: .pink, by: k * 0.4)
         MeshGradient(width: 3, height: 3,

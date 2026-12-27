@@ -316,6 +316,10 @@ struct MiniBars: View {
 
 /// Color del cielo para la hora actual: amanecer, día, atardecer o noche.
 enum Sky {
+    static func isNight(at date: Date = .now) -> Bool {
+        !(6..<21).contains(Calendar.current.component(.hour, from: date))
+    }
+
     static func color(at date: Date = .now) -> Color {
         let h = Calendar.current.component(.hour, from: date)
         switch h {

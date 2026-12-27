@@ -188,7 +188,7 @@ struct TrendChart: View {
             } else {
                 AxisMarks(values: Self.ticks(points)) { _ in
                     AxisGridLine().foregroundStyle(.quaternary)
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated), anchor: .top)
                 }
             }
         }
@@ -244,9 +244,11 @@ struct TrendChart: View {
     }
 
     /// Cuatro o cinco fechas con dato, centradas en su barra. Las automáticas llegaban a poner el día siguiente al último.
+    /// Se salta la que caería pegada al borde derecho, porque saldría cortada.
     static func ticks(_ points: [Point]) -> [Date] {
         let step = max(1, Int((Double(points.count) / 4.5).rounded(.up)))
-        return stride(from: 0, to: points.count, by: step).map { points[$0].date.addingTimeInterval(12 * 3600) }
+        let n = Double(points.count)
+        return stride(from: 0, to: points.count, by: step).filter { (n - Double($0) - 0.5) / n > 0.07 }.map { points[$0].date.addingTimeInterval(12 * 3600) }
     }
 
     static func q(_ values: [Double], _ p: Double) -> Double {
