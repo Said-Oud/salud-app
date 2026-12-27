@@ -193,6 +193,8 @@ jobs:
           shot 15l-cristal-sueno light -detail sleep -theme cristal
           shot 16-widgets light -detail widgets
           shot 16b-widgets-abajo light -detail widgets -bottom
+          shot 16e-widgets-medio light -detail widgets -scroll medio
+          shot 16f-widgets-medio-oscuro dark -detail widgets -scroll medio
           shot 16c-widgets-oscuro dark -detail widgets
           shot 16d-widgets-oscuro-abajo dark -detail widgets -bottom
           shot 17-ajustes-avisos light -tab 2 -scroll avisos
@@ -264,7 +266,7 @@ jobs:
             -destination "id=$DEV" -derivedDataPath build -resultBundlePath ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO > uitest.log 2>&1 \
             || { grep -E "error:|failed|Fatal|crash" uitest.log | sort -u | head -60; tail -n 40 uitest.log; exit 1; }
-          grep -E "Test Case .*(passed|failed)|Executed" uitest.log | tail -n 20
+          grep -E "Test Case .*(passed|failed)|Executed|AVISO" uitest.log | tail -n 20
 
       - uses: actions/upload-artifact@v4
         if: failure()

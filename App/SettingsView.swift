@@ -17,6 +17,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Group {
                     Section {
@@ -90,8 +91,12 @@ struct SettingsView: View {
             }
             .scrollContentBackground(theme == .cristal ? .hidden : .automatic)
             .background { if theme == .cristal { TintedBackground(tint: .blue) } }
-            .defaultScrollAnchor(LaunchOptions.scroll == "avisos" ? UnitPoint(x: 0.5, y: 0.6) : .top)
             .navigationTitle("Ajustes")
+            .task {
+                guard LaunchOptions.scroll == "avisos" else { return } // capturas
+                try? await Task.sleep(for: .seconds(1))
+                proxy.scrollTo(AlertKind.stress.id, anchor: .center)
+            }
             // Al cambiar edad, sexo o sueño se recalcula solo, cuando dejas de tocar.
             .onChange(of: model.profile) {
                 recalculation?.cancel()
@@ -99,6 +104,7 @@ struct SettingsView: View {
                     try? await Task.sleep(for: .seconds(1))
                     if !Task.isCancelled { await model.refresh() }
                 }
+            }
             }
         }
     }

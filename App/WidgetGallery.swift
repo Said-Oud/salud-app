@@ -32,7 +32,7 @@ struct WidgetGallery: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
         }
-        .defaultScrollAnchor(LaunchOptions.scroll == "fin" ? .bottom : .top)
+        .defaultScrollAnchor(LaunchOptions.scroll == "fin" ? .bottom : (LaunchOptions.scroll == "medio" ? .center : .top))
         .background { TintedBackground(tint: .blue) }
         .navigationTitle("Widgets")
         .navigationBarTitleDisplayMode(.inline)

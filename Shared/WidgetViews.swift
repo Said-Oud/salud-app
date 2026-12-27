@@ -64,6 +64,8 @@ struct WidgetBackground: View {
     var tint: Color
 
     var body: some View {
+        // El amarillo sobre negro se vuelve verdoso: se lleva hacia el ámbar.
+        let tint = tint == .yellow ? Color.yellow.mix(with: .orange, by: 0.55) : tint
         ZStack {
             Color(.systemBackground)
             LinearGradient(colors: [tint.opacity(0.38), tint.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)

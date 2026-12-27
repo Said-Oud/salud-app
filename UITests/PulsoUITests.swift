@@ -120,7 +120,23 @@ final class PulsoUITests: XCTestCase {
         let button = app.buttons["Activar avisos"].firstMatch
         for _ in 0..<4 where !button.exists { app.swipeUp() }
         XCTAssertTrue(button.waitForExistence(timeout: 10), "no está el botón de activar avisos")
-        XCTAssertTrue(app.switches.matching(NSPredicate(format: "label CONTAINS 'Estrés alto'")).firstMatch.exists, "falta el aviso de estrés")
+        let stress = app.switches.matching(NSPredicate(format: "label CONTAINS 'Estrés alto'")).firstMatch
+        XCTAssertTrue(stress.exists, "falta el aviso de estrés")
+        XCTAssertFalse(stress.isEnabled, "sin permiso no se puede activar")
+        button.tap()
+        // El permiso lo pide iOS; el segundo botón es permitir.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.element(boundBy: 1)
+        XCTAssertTrue(allow.waitForExistence(timeout: 30), "iOS no pide permiso")
+        allow.tap()
+        let test = app.buttons["Probar un aviso"].firstMatch
+        for _ in 0..<4 where !test.exists { app.swipeUp() }
+        XCTAssertTrue(test.waitForExistence(timeout: 20), "con permiso no sale el botón de prueba")
+        XCTAssertTrue(stress.isEnabled, "con permiso no se puede cambiar el aviso")
+        test.tap()
+        // Solo informa: el cartel dura unos segundos y en un simulador lento puede escaparse.
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Los avisos funcionan'")).firstMatch
+        print("AVISO de prueba visto en pantalla: \(banner.waitForExistence(timeout: 30))")
         assertAlive(app, "avisos")
     }
 
