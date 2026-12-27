@@ -126,10 +126,12 @@ final class PulsoUITests: XCTestCase {
     /// Tocar una tarjeta de la cuadrícula abre su detalle (con la transición de zoom) y se puede volver.
     func testMetricTileOpensDetail() {
         let app = launch()
-        // Con su número: mientras carga pone "—" y al llegar los datos la tarjeta cambia de sitio.
+        // Esta etiqueta solo sale con los datos cargados; hasta entonces la tarjeta pone "—" y luego cambia de sitio.
+        let loaded = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Esfuerzo recomendado'")).firstMatch
+        XCTAssertTrue(loaded.waitForExistence(timeout: 30), "no cargan los datos")
         let tile = app.buttons.matching(NSPredicate(format: "label MATCHES 'Esfuerzo, [0-9].*'")).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 30), "no está la tarjeta de esfuerzo con datos")
-        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !(tile.exists && tile.isHittable) { app.swipeUp() }
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "no está la tarjeta de esfuerzo")
         tile.tap()
         sleep(1)
         assertAlive(app, "detalle de esfuerzo")
