@@ -60,6 +60,8 @@ struct TodayView: View {
                 }
                 .task {
                     if let target = LaunchOptions.scroll {
+                        // Capturas: con los días ya calculados, para que la sección no se mueva después.
+                        for _ in 0..<40 where model.days.isEmpty { try? await Task.sleep(for: .seconds(0.5)) }
                         try? await Task.sleep(for: .seconds(1))
                         proxy.scrollTo(target, anchor: target == "fin" ? .bottom : .top)
                     }
@@ -201,7 +203,7 @@ struct TodayView: View {
                             Text("Ahora").font(.headline)
                             Spacer()
                             if let live = model.live {
-                                Text(live.age).font(.caption).foregroundStyle(.secondary)
+                                Text(live.age()).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Text("Energía \(day?.batteryNow.map { Battery.label($0).lowercased() } ?? "sin datos")")
@@ -223,16 +225,21 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var liveStress: some View {
-        if let live = model.live, live.isFresh, let s = live.stress {
+        if let s = model.live?.currentStress() {
             Label("Estrés \(s) · \(Stress.label(s))", systemImage: "waveform.path.ecg").lineLimit(1)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(stressColor(s))
-        } else if model.live?.moving == true {
+        } else if let live = model.live, live.isFresh(), live.moving {
             Label("En movimiento", systemImage: "figure.walk")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
-        } else if model.live?.recovering == true {
+        } else if let live = model.live, live.isFresh(), live.recovering == true {
             Label("Recuperando del entreno", systemImage: "figure.cooldown").lineLimit(1)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
+        } else if let last = model.live?.lastKnown() {
+            // El reloj tarda en medir o en pasar los datos: se enseña lo último, con su hora.
+            Label("Estrés \(last.value) · \(LiveState.age(of: last.date))", systemImage: "waveform.path.ecg").lineLimit(1)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(stressColor(last.value))
         } else {
             Label("Estrés: esperando pulso", systemImage: "waveform.path.ecg")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -354,8 +361,24 @@ struct StressTimeline: View {
     var points: [TimePoint]
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            chart
+            Text(caption).font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Estrés cada 15 minutos. \(caption)")
+    }
+
+    private var caption: String {
+        let measured = "\(hours(TimeInterval(points.count * 900))) medidos"
+        guard let last = points.last else { return measured }
+        return "\(measured) · último a las \(last.minute / 60):\(String(format: "%02d", last.minute % 60)). Sin barra: moviéndote, entrenando, dormido o sin pulso."
+    }
+
+    private var chart: some View {
         Chart(points) { p in
-            BarMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Estrés", p.value), width: 3)
+            // Altura mínima: un rato muy tranquilo vale casi 0 y sin ella parecería que falta.
+            BarMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Estrés", max(p.value, 5)), width: 3)
                 .foregroundStyle(stressColor(p.value).gradient)
                 .clipShape(.capsule)
         }

@@ -278,7 +278,7 @@ struct JournalView: View {
                         Button { shift(-1) } label: { Image(systemName: "chevron.left") }
                         Spacer()
                         VStack(spacing: 0) {
-                            Text(dayTitle).font(.headline)
+                            Text(dayTitle(day)).font(.headline)
                             Text("¿Qué hiciste este día?").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -329,13 +329,6 @@ struct JournalView: View {
         .background { TintedBackground(tint: .purple) }
         .navigationTitle("Diario")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var dayTitle: String {
-        if Calendar.current.isDateInToday(day) { return "Hoy" }
-        if Calendar.current.isDateInYesterday(day) { return "Ayer" }
-        let s = day.formatted(.dateTime.weekday(.wide).day().month(.wide))
-        return s.prefix(1).uppercased() + s.dropFirst()
     }
 
     private func shift(_ n: Int) {

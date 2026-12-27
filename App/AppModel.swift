@@ -7,8 +7,14 @@ import HealthCore
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var days: [DayScores] = SharedStore.loadDays()
-    @Published var live: LiveState? = SharedStore.live
+    /// Única: la usan la interfaz y los avisos de Salud, que pueden llegar sin ninguna ventana abierta.
+    static let shared = AppModel()
+
+    /// Días que se muestran y se guardan (hoy y los 90 anteriores).
+    nonisolated private static let shownDays = 91
+
+    @Published var days: [DayScores] = LaunchOptions.demo || SharedStore.demoMode ? [] : SharedStore.loadDays()
+    @Published var live: LiveState? = LaunchOptions.demo || SharedStore.demoMode ? nil : SharedStore.live
     @Published var journal: [Date: Set<String>] = SharedStore.journal
     @Published var isLoading = false
     /// Pantallas abiertas en Hoy; aquí para que un widget pueda abrir la suya desde cualquier pestaña.
@@ -27,6 +33,12 @@ final class AppModel: ObservableObject {
     @Published var demoMode = SharedStore.demoMode || LaunchOptions.demo {
         didSet {
             SharedStore.demoMode = demoMode
+            // Los datos inventados nunca se guardan: al salir vuelven los tuyos.
+            if !demoMode {
+                days = SharedStore.loadDays()
+                live = SharedStore.live
+                message = nil
+            }
             Task { await refresh() }
         }
     }
@@ -34,6 +46,9 @@ final class AppModel: ObservableObject {
     let health = HealthKitService()
     private var observing = false
     private var lastRefresh = Date.distantPast
+    /// Datos en bruto ya leídos: después solo se releen los últimos días.
+    private var inputs: [DayInput] = []
+    private var lastFullLoad = Date.distantPast
     private var lastLive = Date.distantPast
 
     /// Diario que se muestra: el real o, en modo demo, uno inventado coherente con los datos.
@@ -65,34 +80,42 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Carga completa
+    // MARK: Cargas
 
-    func refresh() async {
-        guard !isLoading else { return }
+    private var running: Task<Void, Never>?
+
+    /// Una carga cada vez. Si llega otra mientras tanto, espera su turno en vez de perderse.
+    private func exclusive(_ work: @escaping @MainActor () async -> Void) async {
+        let previous = running
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        running = task
+        await task.value
+    }
+
+    /// Carga completa, la que se pide desde la interfaz. Sin `force`, aprovecha lo leído hace menos de un minuto.
+    func refresh(force: Bool = true) async {
+        await exclusive { await self.fullRefresh(force: force) }
+    }
+
+    /// Relee los últimos días y recalcula. Como mucho una vez cada 5 minutos, salvo que haya cambiado el día.
+    func backgroundRefresh() async {
+        await exclusive { await self.update() }
+    }
+
+    private func fullRefresh(force: Bool) async {
         isLoading = true
-        defer { isLoading = false; status = nil; lastRefresh = .now }
+        defer { isLoading = false; status = nil }
 
         if demoMode {
-            let profile = self.profile
-            let inputs = await Task.detached(priority: .userInitiated) { DemoData.inputs() }.value
-            let computed = await Task.detached(priority: .userInitiated) { ScoreEngine.compute(inputs, profile: profile) }.value
-            apply(computed)
-            // "Ahora" en demo: la última lectura de pulso del día y su estrés, para que cuadren.
-            let lastHR = inputs.last?.heartRate.last { $0.date <= .now }
-            // Igual que con datos reales: durante un entreno y la hora siguiente, el pulso alto no es estrés.
-            let recovering = lastHR.map { hr in
-                Stress.isRecovering(from: (computed.last?.workouts ?? []).map(\.interval), at: hr.date)
-            } ?? false
-            let live = recovering ? nil : lastHR.flatMap { hr in
-                Stress.now(recentHR: [hr], recentHRV: [], recentSteps: 0, restingHR: computed.last?.restingHR,
-                           reference: computed.last?.stressReference, at: hr.date)
-            }
-            setLive(LiveState(stress: live, heartRate: lastHR?.value, battery: computed.last?.batteryNow,
-                              date: lastHR?.date ?? .now, recovering: recovering))
-            message = "Modo demo: datos inventados"
+            await loadDemo()
             return
         }
         guard HealthKitService.isAvailable else { message = "Salud no está disponible en este dispositivo"; return }
+        let time = BackgroundTime("Leer Salud")
+        defer { time.end() }
         do {
             status = "Comprobando permisos…"
             if await health.needsAuthorization() {
@@ -107,83 +130,181 @@ final class AppModel: ObservableObject {
             if let age = ch.age, age != profile.age { profile.age = age }
             if let sex = ch.sex, sex != profile.sex { profile.sex = sex }
             status = "Leyendo tus datos de Salud…"
-            let inputs = try await health.loadInputs()
+            if force || Date.now.timeIntervalSince(lastFullLoad) > 60 { try await loadInputs(full: true) }
             status = "Calculando…"
-            let profile = self.profile
-            let computed = await Task.detached(priority: .userInitiated) {
-                ScoreEngine.compute(inputs, profile: profile)
-            }.value
+            let computed = await compute()
+            guard !demoMode else { return } // lo han activado mientras cargaba: va detrás en la cola
             healthLog.notice("Calculados \(computed.count) días; HRV hoy: \(computed.last?.hrv ?? -1)")
-            apply(computed)
+            days = computed
+            lastRefresh = .now
             message = computed.last?.hrv == nil
                 ? "Sin HRV de anoche: lleva el reloj al dormir para calcular la recuperación."
                 : nil
-            await refreshLive(force: true)
+            SharedStore.healthReady = true
             startObserving()
+            await refreshLive(force: true)
+            await save(computed)
         } catch {
+            guard !demoMode else { return }
             healthLog.error("Error: \(error.localizedDescription, privacy: .public)")
             message = "Error al leer Salud: \(error.localizedDescription)"
         }
     }
 
-    private func apply(_ computed: [DayScores]) {
+    private func update() async {
+        guard !demoMode, !needsAuthorization else { return }
+        let newDay = !(today.map { Calendar.current.isDateInToday($0.date) } ?? false)
+        guard newDay || Date.now.timeIntervalSince(lastRefresh) > 300 else { return }
+        do {
+            try await loadInputs(full: Date.now.timeIntervalSince(lastFullLoad) > 6 * 3600)
+        } catch {
+            // Por ejemplo, con el iPhone bloqueado. Se queda lo guardado y se reintenta con el próximo aviso.
+            healthLog.notice("Sin acceso a Salud: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        let computed = await compute()
+        guard !demoMode else { return }
         days = computed
-        // Codificar y escribir 90 días lleva su tiempo: fuera del hilo principal para no dar tirones.
-        saveTask?.cancel()
-        saveTask = Task.detached(priority: .utility) {
-            SharedStore.saveDays(computed)
+        lastRefresh = .now
+        if let live { setLive(live) } // el último tramo calculado puede ser más nuevo que la última lectura
+        await save(computed)
+    }
+
+    private func loadInputs(full: Bool) async throws {
+        if !full, !inputs.isEmpty,
+           let merged = inputs.replacingRecent(with: try await health.loadInputs(days: 2), keeping: Self.loadedDays) {
+            inputs = merged
+            return
+        }
+        inputs = try await health.loadInputs(days: Self.loadedDays - 1)
+        lastFullLoad = .now
+    }
+
+    /// Se leen 3 semanas más de las que se muestran: así el estrés de un día se compara siempre con tu normal
+    /// de entonces y no cambia de un día para otro.
+    nonisolated private static let loadedDays = shownDays + Stress.referenceDays
+
+    private func compute() async -> [DayScores] {
+        let inputs = self.inputs, profile = self.profile
+        return await Task.detached(priority: .userInitiated) {
+            Array(ScoreEngine.compute(inputs, profile: profile).suffix(Self.shownDays))
+        }.value
+    }
+
+    private var saveTask: Task<Void, Never>?
+
+    /// Escribe fuera del hilo principal (son 90 días) y en orden: un guardado viejo no puede pisar a uno nuevo.
+    /// Se espera a que acabe porque, en segundo plano, iOS suspende la app en cuanto se da el aviso por atendido.
+    private func save(_ computed: [DayScores]) async {
+        let previous = saveTask
+        previous?.cancel()
+        let task = Task.detached(priority: .userInitiated) {
+            await previous?.value
             guard !Task.isCancelled else { return }
+            if !SharedStore.saveDays(computed) { healthLog.error("No se han podido guardar los días") }
             WidgetCenter.shared.reloadAllTimelines()
         }
+        saveTask = task
+        await task.value
     }
-    private var saveTask: Task<Void, Never>?
+
+    private func loadDemo() async {
+        let profile = self.profile
+        let (computed, lastHR) = await Task.detached(priority: .userInitiated) { () -> ([DayScores], Sample?) in
+            let inputs = DemoData.inputs()
+            return (ScoreEngine.compute(inputs, profile: profile), inputs.last?.heartRate.last { $0.date <= .now })
+        }.value
+        guard demoMode else { return }
+        days = computed
+        // "Ahora" en demo: la última lectura de pulso del día y su estrés, para que cuadren.
+        // Igual que con datos reales: durante un entreno y la hora siguiente, el pulso alto no es estrés.
+        let recovering = lastHR.map { hr in
+            Stress.isRecovering(from: (computed.last?.workouts ?? []).map(\.interval), at: hr.date)
+        } ?? false
+        let stress = recovering ? nil : lastHR.flatMap { hr in
+            Stress.now(recentHR: [hr], recentHRV: [], recentSteps: 0, restingHR: computed.last?.restingHR,
+                       reference: computed.last?.stressReference, at: hr.date)
+        }
+        let past = (computed.last?.stressTimeline ?? []).filter { p in
+            computed.last.map { $0.date.addingTimeInterval(Double(p.minute) * 60) <= .now } ?? false
+        }
+        live = LiveState(stress: stress, heartRate: lastHR?.value, battery: computed.last?.batteryNow,
+                         date: lastHR?.date ?? .now, recovering: recovering)
+            .remembering(nil, timeline: past, day: computed.last?.date)
+        message = "Modo demo: datos inventados"
+    }
 
     // MARK: Estrés en directo
 
-    /// Estrés con las lecturas de los últimos 15 minutos. Se llama cada minuto con la app abierta
+    /// Estrés de la última lectura de pulso. Se llama cada minuto con la app abierta
     /// y cuando Salud avisa de pulso nuevo.
     func refreshLive(force: Bool = false) async {
         guard !demoMode, !needsAuthorization, force || Date.now.timeIntervalSince(lastLive) > 50 else { return }
         lastLive = .now
-        guard let r = try? await health.liveReadings() else { return }
-        let recovering = Stress.isRecovering(from: (today?.workouts ?? []).map(\.interval), at: .now)
-        let stress = recovering ? nil : Stress.now(
-            recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps,
-            restingHR: today?.restingHR ?? today?.restingHRBaseline, reference: today?.stressReference)
+        guard let r = try? await health.liveReadings(), !demoMode else { return }
         let last = r.heartRate.last
-        setLive(LiveState(stress: stress, heartRate: last?.value, battery: today?.batteryNow,
-                          date: last?.date ?? .now, moving: r.steps > 120, recovering: recovering))
+        // Con la hora de la lectura, no la de ahora: el reloj mide cada varios minutos y tarda en pasarlas al iPhone.
+        let at = last?.date ?? .now
+        let resting = today?.restingHR ?? today?.restingHRBaseline
+        let recovering = Stress.isRecovering(from: (today?.workouts ?? []).map(\.interval) + r.workouts, at: at)
+        let exercising = !recovering && Stress.looksLikeExercise(recentHR: r.heartRate, restingHR: resting,
+                                                                 maxHR: profile.maxHR, at: at)
+        let stress = recovering || exercising ? nil : Stress.now(
+            recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps, restingHR: resting,
+            reference: today?.stressReference, at: at)
+        // Sin pulso en las últimas horas se deja la lectura anterior con su hora, no una vacía de "ahora".
+        setLive(LiveState(stress: stress, heartRate: last?.value ?? live?.heartRate, battery: today?.batteryNow,
+                          date: last?.date ?? live?.date ?? .distantPast,
+                          moving: r.steps > 120 || exercising, recovering: recovering))
     }
 
     private func setLive(_ state: LiveState) {
-        live = state
-        SharedStore.live = state
+        let new = state.remembering(live, timeline: today?.stressTimeline ?? [], day: today?.date)
+        guard new != live else { return }
+        live = new
+        SharedStore.live = new
         WidgetCenter.shared.reloadTimelines(ofKind: "PulsoAhora")
         WidgetCenter.shared.reloadTimelines(ofKind: "PulsoEstres")
+    }
+
+    // MARK: Avisos de Salud
+
+    /// Al arrancar, aunque sea en segundo plano y sin ventana: si no se escucha desde el principio,
+    /// iOS deja de avisar y el estrés solo se guardaría al abrir la app.
+    func startObservingAtLaunch() {
+        guard SharedStore.healthReady, !demoMode, HealthKitService.isAvailable else { return }
+        startObserving()
     }
 
     private func startObserving() {
         guard !observing else { return }
         observing = true
-        health.observeChanges { [weak self] type in
-            if type == HKQuantityType(.heartRate) {
-                await self?.refreshLive()
-                // Con la app en segundo plano, recalcula también la línea de estrés del día para el widget.
-                if await UIApplication.shared.applicationState != .active { await self?.backgroundRefresh() }
-            } else {
-                await self?.backgroundRefresh()
-            }
+        health.observeChanges { [weak self] type in await self?.healthChanged(type) }
+    }
+
+    private func healthChanged(_ type: HKSampleType) async {
+        let time = BackgroundTime("Datos nuevos de Salud")
+        defer { time.end() }
+        if type == HKQuantityType(.heartRate) || type == HKObjectType.workoutType() { await refreshLive() }
+        await backgroundRefresh()
+    }
+}
+
+/// Pide a iOS unos segundos para acabar si la app pasa a segundo plano a mitad de una lectura o un guardado.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
         }
     }
 
-    /// Salud avisa de cada tipo por separado: se agrupan y como mucho se recalcula una vez cada 5 minutos.
-    func backgroundRefresh() async {
-        guard !demoMode, !isLoading, Date.now.timeIntervalSince(lastRefresh) > 300 else { return }
-        isLoading = true
-        defer { isLoading = false; lastRefresh = .now }
-        guard let inputs = try? await health.loadInputs() else { return }
-        let profile = self.profile
-        apply(await Task.detached { ScoreEngine.compute(inputs, profile: profile) }.value)
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 

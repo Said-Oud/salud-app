@@ -9,6 +9,8 @@ let healthLog = Logger(subsystem: "es.saiid.pulso", category: "health")
 final class HealthKitService {
     let store = HKHealthStore()
     private let calendar = Calendar.current
+    /// Tipos con datos del Apple Watch ya vistos: al releer solo los últimos días se sigue la misma fuente.
+    private let watchTypes = OSAllocatedUnfairLock(initialState: Set<String>())
 
     static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
 
@@ -69,22 +71,23 @@ final class HealthKitService {
         // FC como media cada 5 minutos: con el Watch puede haber cientos de miles de lecturas.
         async let hrQ = averages(.heartRate, unit: bpm, from: start - 86400, to: end)
         async let sleepQ = sleep(from: start - 86400, to: end)
-        async let workoutQ = workouts(from: start, to: end)
-        async let stepsQ = quarterSteps(from: start, to: end)
+        async let workoutQ = orEmpty([]) { try await self.workouts(from: start, to: end) }
+        // Pasos y entrenos no se dan por vacíos si fallan (iPhone bloqueado…): sin ellos, moverse pasaría por estrés.
+        async let stepsQ = orEmpty([:]) { try await self.quarterSteps(from: start, to: end) }
         async let dailyStepsQ = dailySums(.stepCount, unit: .count(), from: start, to: end)
         async let energyQ = dailySums(.activeEnergyBurned, unit: .kilocalorie(), from: start, to: end)
         async let extrasQ = loadExtras(from: start, to: end)
         async let vo2Q = quantity(.vo2Max, unit: HKUnit(from: "ml/kg*min"), from: start - 180 * 86400, to: end)
 
-        let hrv = preferWatch(try await hrvQ)
-        let rhr = preferWatch(try await rhrQ)
-        let rr = preferWatch((try? await rrQ) ?? [])
-        let spo2 = preferWatch((try? await spo2Q) ?? [])
+        let hrv = preferWatch(try await hrvQ, .heartRateVariabilitySDNN)
+        let rhr = preferWatch(try await rhrQ, .restingHeartRate)
+        let rr = preferWatch((try? await rrQ) ?? [], .respiratoryRate)
+        let spo2 = preferWatch((try? await spo2Q) ?? [], .oxygenSaturation)
         let temp = (try? await tempQ) ?? []
         let hr = try await hrQ
         let sleepAll = try await sleepQ
-        let workoutList = (try? await workoutQ) ?? []
-        let steps = (try? await stepsQ) ?? [:]
+        let workoutList = try await workoutQ
+        let steps = try await stepsQ
         let dailySteps = (try? await dailyStepsQ) ?? [:]
         let energy = (try? await energyQ) ?? [:]
         let vo2 = (try? await vo2Q) ?? []
@@ -100,11 +103,18 @@ final class HealthKitService {
             let window = night.map { ($0.start, $0.end) } ?? (day, day.addingTimeInterval(9 * 3600))
             let inNight: (Q) -> Bool = { $0.startDate >= window.0 && $0.startDate <= window.1 }
             let dayHR = hr.filter { $0.startDate >= day && $0.startDate < next }
+            let appleResting = mean(rhr.filter { $0.startDate >= day && $0.startDate < next }.map(\.value))
+            let nightHR = hr.filter(inNight)
+            // Sin sueño registrado, la madrugada puede ser rato despierto y daría un reposo demasiado alto:
+            // manda el dato de Apple y, si falta, solo valen 3 h o más de pulso.
+            let restingHR = night != nil
+                ? overnightRestingHR(nightHR) ?? appleResting
+                : appleResting ?? (nightHR.count >= 36 ? overnightRestingHR(nightHR) : nil)
 
             var input = DayInput(
                 date: day,
                 hrv: mean(hrv.filter(inNight).map(\.value)),
-                restingHR: overnightRestingHR(hr.filter(inNight)) ?? mean(rhr.filter { $0.startDate >= day && $0.startDate < next }.map(\.value)),
+                restingHR: restingHR,
                 sleep: night,
                 heartRate: dayHR.map { Sample(date: $0.startDate, value: $0.value) },
                 hrvSamples: hrv.filter { $0.startDate >= day && $0.startDate < next }.map { Sample(date: $0.startDate, value: $0.value) }
@@ -147,21 +157,32 @@ final class HealthKitService {
     struct LiveReadings {
         var heartRate: [Sample]
         var hrv: [Sample]
+        /// Desde 15 minutos antes de la última lectura de pulso hasta ahora.
         var steps: Double
+        /// Entrenos de las últimas horas, aunque el día aún no se haya recalculado.
+        var workouts: [Interval]
     }
 
     func liveReadings() async throws -> LiveReadings {
         let end = Date.now
         let bpm = HKUnit.count().unitDivided(by: .minute())
-        async let hr = quantity(.heartRate, unit: bpm, from: end - 3 * 3600, to: end)
-        async let hrv = quantity(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), from: end - 3 * 3600, to: end)
-        async let steps = sum(.stepCount, unit: .count(), from: end - 900, to: end)
-        return LiveReadings(heartRate: try await hr.map { Sample(date: $0.startDate, value: $0.value) },
-                            hrv: (try? await hrv)?.map { Sample(date: $0.startDate, value: $0.value) } ?? [],
-                            steps: (try? await steps) ?? 0)
+        async let hrvQ = quantity(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), from: end - 3 * 3600, to: end)
+        async let workoutQ = orEmpty([]) { try await self.workouts(from: end - 3 * 3600, to: end) }
+        let hr = try await quantity(.heartRate, unit: bpm, from: end - 3 * 3600, to: end).map { Sample(date: $0.startDate, value: $0.value) }
+        let since = (hr.last?.date ?? end) - 900
+        let steps = try await orEmpty(0) { try await self.sum(.stepCount, unit: .count(), from: since, to: end) }
+        return LiveReadings(heartRate: hr,
+                            hrv: ((try? await hrvQ) ?? []).map { Sample(date: $0.startDate, value: $0.value) },
+                            steps: steps,
+                            workouts: try await workoutQ.map(\.interval))
     }
 
     // MARK: Consultas
+
+    /// "No hay datos" no es un fallo. Cualquier otro error sí, y se propaga.
+    private func orEmpty<T: Sendable>(_ empty: T, _ query: @Sendable () async throws -> T) async throws -> T {
+        do { return try await query() } catch let error as HKError where error.code == .errorNoData { return empty }
+    }
 
     struct Q {
         var startDate: Date
@@ -313,9 +334,13 @@ final class HealthKitService {
     }
 
     /// Si hay datos del Apple Watch se usan solo esos; si no (por ejemplo, solo Whoop), los demás.
-    private func preferWatch(_ samples: [Q]) -> [Q] {
+    private func preferWatch(_ samples: [Q], _ type: HKQuantityTypeIdentifier) -> [Q] {
         let watch = samples.filter(\.isWatch)
-        return watch.isEmpty ? samples : watch
+        let usesWatch = watchTypes.withLock { known in
+            if !watch.isEmpty { known.insert(type.rawValue) }
+            return known.contains(type.rawValue)
+        }
+        return usesWatch ? watch : samples
     }
 
     /// Noche que termina el día `day`: fases que acaban entre las 18:00 del día anterior y las 14:00.
@@ -385,13 +410,13 @@ final class HealthKitService {
 
     // MARK: Avisos de Salud
 
-    /// Avisa cuando llegan datos nuevos. En segundo plano solo los nocturnos (máx. 1/h);
-    /// con la app abierta también la FC, para el estrés en directo.
+    /// Avisa cuando llegan datos nuevos, también con la app cerrada (iOS lo limita a ~1 vez por hora).
     func observeChanges(_ onChange: @escaping @Sendable (HKSampleType) async -> Void) {
         let background: [HKSampleType] = [
             HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.restingHeartRate),
             HKCategoryType(.sleepAnalysis),
+            HKObjectType.workoutType(),
         ]
         for type in background + [HKQuantityType(.heartRate)] {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
@@ -403,7 +428,6 @@ final class HealthKitService {
             }
             store.execute(query)
         }
-        // También el pulso: así el widget de estrés se actualiza con la app cerrada (iOS lo limita a ~1 vez por hora).
         for type in background + [HKQuantityType(.heartRate)] {
             store.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
         }

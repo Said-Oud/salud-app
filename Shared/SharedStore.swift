@@ -23,14 +23,43 @@ enum SharedStore {
 
     /// Todos los días van a un fichero del contenedor compartido: con 90 días y las series de cada uno
     /// pasan de 1 MB, demasiado para UserDefaults (y el widget lo leería entero en cada actualización).
+    /// Si SideStore instala sin contenedor compartido, va a la carpeta privada de la app.
     private static var daysFile: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)?
-            .appendingPathComponent("days.v2.json")
+        let fm = FileManager.default
+        let folder = fm.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+            ?? (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+        return folder?.appendingPathComponent("days.v2.json")
     }
 
-    static func saveDays(_ days: [DayScores]) {
-        guard let data = try? JSONEncoder().encode(days) else { return }
-        if let url = daysFile, (try? data.write(to: url, options: .atomic)) != nil {
+    // Un solo número raro (infinito, no numérico) haría fallar el guardado de todos los días: se admite como texto.
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return e
+    }()
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return d
+    }()
+
+    private static let savedAtKey = "days.savedAt"
+    /// Cuándo se guardó todo por última vez (se ve en Ajustes › Diagnóstico).
+    static var savedAt: Date? { defaults.object(forKey: savedAtKey) as? Date }
+
+    private static let healthReadyKey = "health.ready"
+    /// Salud ya se leyó bien alguna vez: al arrancar se puede escuchar sin preguntar antes por los permisos.
+    static var healthReady: Bool {
+        get { defaults.bool(forKey: healthReadyKey) }
+        set { defaults.set(newValue, forKey: healthReadyKey) }
+    }
+
+    @discardableResult
+    static func saveDays(_ days: [DayScores]) -> Bool {
+        guard let data = try? encoder.encode(days) else { return false }
+        // Legible con el iPhone bloqueado: los avisos de Salud y los widgets llegan también entonces.
+        if let url = daysFile,
+           (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil {
             defaults.removeObject(forKey: daysKey)
         } else {
             defaults.set(data, forKey: daysKey)
@@ -40,19 +69,21 @@ enum SharedStore {
             today.heartRate5m = nil
             today.sleep?.stages = nil
             today.healthspan?.factors = []
-            if let small = try? JSONEncoder().encode(today) { defaults.set(small, forKey: todayKey) }
+            if let small = try? encoder.encode(today) { defaults.set(small, forKey: todayKey) }
         }
+        defaults.set(Date.now, forKey: savedAtKey)
+        return true
     }
 
     static func loadDays() -> [DayScores] {
         let data = daysFile.flatMap { try? Data(contentsOf: $0) } ?? defaults.data(forKey: daysKey)
-        guard let data, let days = try? JSONDecoder().decode([DayScores].self, from: data) else { return [] }
+        guard let data, let days = try? decoder.decode([DayScores].self, from: data) else { return [] }
         return days
     }
 
     /// El día más reciente, para los widgets. Si no hay copia ligera (versión anterior), lee todo.
     static func loadToday() -> DayScores? {
-        if let data = defaults.data(forKey: todayKey), let d = try? JSONDecoder().decode(DayScores.self, from: data) { return d }
+        if let data = defaults.data(forKey: todayKey), let d = try? decoder.decode(DayScores.self, from: data) { return d }
         return loadDays().last
     }
 
@@ -99,23 +130,4 @@ enum SharedStore {
         get { defaults.bool(forKey: demoKey) }
         set { defaults.set(newValue, forKey: demoKey) }
     }
-}
-
-/// Lectura más reciente para "Ahora": estrés en directo, pulso y batería.
-struct LiveState: Codable, Equatable {
-    var stress: Int?
-    var heartRate: Double?
-    var battery: Int?
-    /// Hora de la última lectura de pulso.
-    var date: Date
-    var moving = false
-    /// En la hora siguiente a un entrenamiento (opcional para poder leer lo guardado antes).
-    var recovering: Bool?
-
-    /// Hace cuánto de la última lectura, en texto corto.
-    var age: String {
-        let m = Int(Date.now.timeIntervalSince(date) / 60)
-        return m < 1 ? "ahora" : m < 60 ? "hace \(m) min" : "hace \(m / 60) h"
-    }
-    var isFresh: Bool { Date.now.timeIntervalSince(date) < 20 * 60 }
 }

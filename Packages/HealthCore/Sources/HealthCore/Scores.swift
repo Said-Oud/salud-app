@@ -225,6 +225,8 @@ public enum Stress {
     static let quarter: TimeInterval = 900
     /// Lo que tarda el pulso en volver a lo normal tras entrenar.
     static let cooldown: TimeInterval = 3600
+    /// Días anteriores con los que se calcula tu normal. Hay que leer estos de más para que el primer día mostrado ya lo tenga.
+    public static let referenceDays = 21
 
     /// Entrenando o en la hora siguiente: el pulso alto es del ejercicio, no estrés.
     public static func isRecovering(from workouts: [Interval], at date: Date) -> Bool {
@@ -464,7 +466,8 @@ public enum ScoreEngine {
             let quarters = Stress.calmQuarters(day: input.date, heartRate: input.heartRate, stepsByQuarter: steps,
                                                workouts: workoutIntervals, sleeps: sleeps)
             let reference = restingHR.map {
-                Stress.Reference.from(calmHR: calmHR.suffix(21).flatMap { $0 }, awakeHRV: awakeHRV.suffix(21).flatMap { $0 },
+                Stress.Reference.from(calmHR: calmHR.suffix(Stress.referenceDays).flatMap { $0 },
+                                      awakeHRV: awakeHRV.suffix(Stress.referenceDays).flatMap { $0 },
                                       restingHR: $0)
             }
             let stress = Stress.timeline(day: input.date, quarters: quarters, hrvSamples: input.hrvSamples,

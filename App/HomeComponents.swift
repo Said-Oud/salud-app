@@ -276,7 +276,8 @@ struct MetricTile: View {
             Text(subtitle)
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2, reservesSpace: true)
-            MiniBars(values: values, color: color, maxValue: metric.maxValue)
+            MiniBars(values: values, color: color,
+                     maxValue: metric == .stress ? max(50, values.compactMap { $0 }.max() ?? 0) : metric.maxValue)
                 .frame(height: 30)
         }
         .padding(14)

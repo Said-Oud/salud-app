@@ -49,9 +49,18 @@ enum Route: Hashable {
     }
 }
 
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        AppModel.shared.startObservingAtLaunch()
+        return true
+    }
+}
+
 @main
 struct PulsoApp: App {
-    @StateObject private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = AppModel.shared
     @State private var tab = LaunchOptions.tab
     @AppStorage(AppTheme.storageKey) private var themeRaw = LaunchOptions.value(after: "-theme") ?? AppTheme.suave.rawValue
     private var theme: AppTheme { LaunchOptions.value(after: "-theme").flatMap(AppTheme.init(rawValue:)) ?? AppTheme(rawValue: themeRaw) ?? .suave }
@@ -76,11 +85,13 @@ struct PulsoApp: App {
                 model.todayPath = path
                 tab = 0
             }
-            .task { await model.refresh() }
+            .task { await model.refresh(force: false) }
             .task(id: scenePhase) {
                 while scenePhase == .active, !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(60))
                     await model.refreshLive()
+                    // La gráfica del día también avanza (y cambia de día a medianoche) con la app abierta.
+                    await model.backgroundRefresh()
                 }
             }
             // Al volver de Salud (permisos dados a mano) se recarga solo.

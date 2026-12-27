@@ -131,6 +131,12 @@ struct LiveEntry: TimelineEntry {
     let day: DayScores?
 }
 
+/// La próxima hora de 5 en 5 minutos: así "hace 3 min" avanza solo, sin pedir más actualizaciones a iOS.
+private var refreshDates: [Date] {
+    let now = Date.now
+    return stride(from: 0.0, through: 60, by: 5).map { now.addingTimeInterval($0 * 60) }
+}
+
 struct LiveProvider: TimelineProvider {
     func placeholder(in context: Context) -> LiveEntry {
         LiveEntry(date: .now, live: LiveState(stress: 32, heartRate: 64, battery: 71, date: .now), day: nil)
@@ -139,7 +145,8 @@ struct LiveProvider: TimelineProvider {
         completion(context.isPreview ? placeholder(in: context) : current())
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LiveEntry>) -> Void) {
-        completion(Timeline(entries: [current()], policy: .after(.now.addingTimeInterval(15 * 60))))
+        let entry = current()
+        completion(Timeline(entries: refreshDates.map { LiveEntry(date: $0, live: entry.live, day: entry.day) }, policy: .atEnd))
     }
     private func current() -> LiveEntry {
         LiveEntry(date: .now, live: SharedStore.live, day: SharedStore.loadCurrentDay())
@@ -150,8 +157,17 @@ struct LiveView: View {
     @Environment(\.widgetFamily) private var family
     let entry: LiveEntry
 
-    private var battery: Int? { entry.day?.batteryNow ?? (entry.live?.isFresh == true ? entry.live?.battery : nil) }
-    private var stress: Int? { entry.live?.isFresh == true ? entry.live?.stress : nil }
+    private var fresh: Bool { entry.live?.isFresh(at: entry.date) == true }
+    private var battery: Int? { entry.day?.batteryNow ?? (fresh ? entry.live?.battery : nil) }
+    /// El de ahora o, si te mueves o el reloj no ha medido, el último de hoy.
+    private var stress: Int? { entry.live?.currentStress(at: entry.date) ?? entry.live?.lastKnown(at: entry.date)?.value }
+    private var stressNote: String {
+        guard let s = stress else { return "Sin lectura" }
+        if entry.live?.currentStress(at: entry.date) != nil { return Stress.label(s) }
+        if fresh, entry.live?.recovering == true { return "Tras entrenar" }
+        if fresh, entry.live?.moving == true { return "En marcha" }
+        return entry.live?.lastKnown(at: entry.date).map { LiveState.age(of: $0.date, at: entry.date) } ?? Stress.label(s)
+    }
     private var energyColor: Color { (battery ?? 0) >= 50 ? .mint : ((battery ?? 0) >= 25 ? .yellow : .red) }
 
     var body: some View {
@@ -167,7 +183,7 @@ struct LiveView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Energía \(battery.map { "\($0) %" } ?? "—")").font(.headline).widgetAccentable()
                 Text("Estrés \(stress.map { "\($0) · \(Stress.label($0))" } ?? "—")")
-                Text(entry.live.map { "Pulso \($0.heartRate.map { "\(Int($0))" } ?? "—") · \($0.age)" } ?? "Abre Pulso")
+                Text(entry.live.map { "Pulso \($0.heartRate.map { "\(Int($0))" } ?? "—") · \($0.age(at: entry.date))" } ?? "Abre Pulso")
             }
             .font(.caption)
         default:
@@ -175,7 +191,7 @@ struct LiveView: View {
                 HStack {
                     Text("Ahora").font(.caption.weight(.semibold))
                     Spacer()
-                    Text(entry.live?.age ?? "").font(.caption2).foregroundStyle(.secondary)
+                    Text(entry.live?.age(at: entry.date) ?? "").font(.caption2).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 10) {
                     ZStack {
@@ -186,23 +202,13 @@ struct LiveView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Estrés").font(.caption2).foregroundStyle(.secondary)
                         Text(stress.map { "\($0)" } ?? "—").font(.system(.title2, design: .rounded, weight: .bold))
-                            .foregroundStyle(stress.map(Self.color) ?? .secondary)
-                        Text(stress.map { Stress.label($0) } ?? (entry.live?.isFresh == true && entry.live?.recovering == true ? "Tras entrenar" : "Sin lectura"))
-                            .font(.caption2)
+                            .foregroundStyle(stress.map(stressColor) ?? .secondary)
+                        Text(stressNote).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
                     }
                 }
                 Label(entry.live?.heartRate.map { "\(Int($0)) lpm" } ?? "—", systemImage: "heart.fill")
                     .font(.caption2).foregroundStyle(.red)
             }
-        }
-    }
-
-    static func color(_ v: Int) -> Color {
-        switch v {
-        case ..<26: .teal
-        case ..<51: .green
-        case ..<76: .orange
-        default: .red
         }
     }
 }
@@ -241,7 +247,10 @@ struct StressProvider: TimelineProvider {
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<StressEntry>) -> Void) {
         // La app la recarga en cuanto calcula un estrés nuevo; esto es solo por si no.
-        completion(Timeline(entries: [current()], policy: .after(.now.addingTimeInterval(15 * 60))))
+        let entry = current()
+        completion(Timeline(entries: refreshDates.map {
+            StressEntry(date: $0, live: entry.live, points: entry.points, minutes: entry.minutes, average: entry.average)
+        }, policy: .atEnd))
     }
     private func current() -> StressEntry {
         let today = SharedStore.loadCurrentDay()
@@ -256,9 +265,15 @@ struct StressWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: StressEntry
 
-    private var now: Int? { entry.live?.isFresh == true ? entry.live?.stress : nil }
-    /// Lo último disponible: la lectura en directo o el último tramo de 15 min.
-    private var shown: Int? { now ?? entry.points.last?.value }
+    private var now: Int? { entry.live?.currentStress(at: entry.date) }
+    private var last: (value: Int, date: Date)? { entry.live?.lastKnown(at: entry.date) }
+    /// Lo último disponible: la lectura en directo, la última de hoy o el último tramo de 15 min.
+    private var shown: Int? { now ?? last?.value ?? entry.points.last?.value }
+    private var note: String {
+        if now != nil { return entry.live?.age(at: entry.date) ?? "" }
+        if let last { return LiveState.age(of: last.date, at: entry.date) }
+        return entry.average.map { "Media hoy \($0)" } ?? "Abre Pulso"
+    }
 
     var body: some View {
         switch family {
@@ -299,10 +314,10 @@ struct StressWidgetView: View {
             Label("Estrés", systemImage: "waveform.path.ecg").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(shown.map { "\($0)" } ?? "—")
                 .font(.system(size: 38, weight: .bold, design: .rounded))
-                .foregroundStyle(shown.map(LiveView.color) ?? .secondary)
+                .foregroundStyle(shown.map(stressColor) ?? .secondary)
                 .contentTransition(.numericText())
             Text(shown.map { Stress.label($0) } ?? "Sin lectura").font(.caption.weight(.semibold))
-            Text(now != nil ? (entry.live?.age ?? "") : (entry.average.map { "Media hoy \($0)" } ?? "Abre Pulso"))
+            Text(note)
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -331,8 +346,8 @@ struct StressWidgetView: View {
             let lo = fullDay ? 0 : Double(list.first?.minute ?? 0) / 60 - 0.25
             let hi = fullDay ? 24 : Double(list.last?.minute ?? 0) / 60 + 0.25
             Chart(list) { p in
-                BarMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Estrés", max(p.value, 3)), width: .fixed(3))
-                    .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(LiveView.color(p.value)))
+                BarMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Estrés", max(p.value, 5)), width: .fixed(3))
+                    .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(stressColor(p.value)))
                     .clipShape(.capsule)
             }
             .chartYScale(domain: 0...100)

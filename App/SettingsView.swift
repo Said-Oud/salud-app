@@ -73,6 +73,8 @@ struct SettingsView: View {
                         LabeledContent("Contenedor compartido", value: SharedStore.containerAvailable ? "sí" : "no")
                         LabeledContent("Salud disponible", value: HealthKitService.isAvailable ? "sí" : "no")
                         LabeledContent("Días calculados", value: "\(model.days.count)")
+                        LabeledContent("Días con estrés", value: "\(model.days.filter { $0.stress != nil }.count)")
+                        LabeledContent("Guardado", value: SharedStore.savedAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "aún no")
                         if let last = model.today?.date {
                             LabeledContent("Último día", value: last.formatted(date: .abbreviated, time: .omitted))
                         }

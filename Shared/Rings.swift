@@ -55,11 +55,21 @@ enum Metric: String, CaseIterable, Identifiable {
             return r >= 67 ? .green : (r >= 34 ? .yellow : .red)
         case .strain: return .blue
         case .sleep: return .indigo
-        case .stress: return .orange
+        case .stress: return day?.stress.map(stressColor) ?? .gray
         case .energy:
             guard let b = day?.batteryNow else { return .gray }
             return b >= 50 ? .mint : (b >= 25 ? .yellow : .red)
         }
+    }
+}
+
+/// Relajado, normal, medio y alto.
+func stressColor(_ v: Int) -> Color {
+    switch v {
+    case ..<26: .teal
+    case ..<51: .green
+    case ..<76: .orange
+    default: .red
     }
 }
 

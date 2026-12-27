@@ -369,13 +369,12 @@ func hours(_ seconds: TimeInterval) -> String {
     return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
 }
 
-func stressColor(_ v: Int) -> Color {
-    switch v {
-    case ..<26: .teal
-    case ..<51: .green
-    case ..<76: .orange
-    default: .red
-    }
+/// "Hoy", "Ayer" o "Lunes, 21 de diciembre".
+func dayTitle(_ day: Date) -> String {
+    if Calendar.current.isDateInToday(day) { return "Hoy" }
+    if Calendar.current.isDateInYesterday(day) { return "Ayer" }
+    let s = day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    return s.prefix(1).uppercased() + s.dropFirst()
 }
 
 /// Diferencia frente a la media, con color según si es buena o mala.

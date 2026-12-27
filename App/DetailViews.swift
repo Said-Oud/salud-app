@@ -15,22 +15,68 @@ struct MetricDetailView: View {
 
 private let twoColumns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
+// MARK: - Selector de día
+
+/// ‹ Ayer › para ver cualquiera de los días guardados. `date` a nil es el más reciente.
+struct DayStepper: View {
+    @EnvironmentObject private var model: AppModel
+    @Binding var date: Date?
+
+    private var index: Int? {
+        guard let date else { return model.days.indices.last }
+        return model.days.firstIndex { $0.date == date } ?? model.days.indices.last
+    }
+
+    var body: some View {
+        if let index {
+            HStack {
+                step(-1, from: index, symbol: "chevron.left", label: "Día anterior")
+                Spacer()
+                Text(dayTitle(model.days[index].date)).font(.subheadline.weight(.semibold))
+                    .contentTransition(.numericText())
+                Spacer()
+                step(1, from: index, symbol: "chevron.right", label: "Día siguiente")
+            }
+            .sensoryFeedback(.selection, trigger: index)
+        }
+    }
+
+    private func step(_ n: Int, from index: Int, symbol: String, label: String) -> some View {
+        let target = index + n
+        return Button {
+            // El último día se deja en nil para que siga siendo "hoy" al pasar la medianoche.
+            withAnimation(.snappy) { date = target == model.days.count - 1 ? nil : model.days[target].date }
+        } label: {
+            Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(.rect)
+        }
+        .disabled(!model.days.indices.contains(target))
+        .accessibilityLabel(label)
+    }
+}
+
+extension AppModel {
+    /// El día elegido en un detalle; nil, el más reciente.
+    func day(_ date: Date?) -> DayScores? { date.flatMap { d in days.first { $0.date == d } } ?? today }
+}
+
 // MARK: - Recuperación, esfuerzo, estrés y energía
 
 struct GenericDetailView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var date: Date?
     var metric: Metric
 
-    private var day: DayScores? { model.today }
+    private var day: DayScores? { model.day(date) }
+    private var isToday: Bool { day.map { Calendar.current.isDateInToday($0.date) } ?? true }
     private var tint: Color { metric.color(day) == .gray ? .blue : metric.color(day) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                DayStepper(date: $date).tint(tint)
                 ArcGauge(progress: (metric.value(day) ?? 0) / metric.maxValue,
                          color: tint, value: metric.text(day), caption: subtitle, size: 180)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
 
                 switch metric {
                 case .recovery: recoveryContent
@@ -94,7 +140,7 @@ struct GenericDetailView: View {
 
     @ViewBuilder private var strainContent: some View {
         if let hr = day?.heartRate5m, hr.count > 12 {
-            Card(title: "Pulso de hoy", symbol: "heart.text.square") {
+            Card(title: "Pulso del día", symbol: "heart.text.square") {
                 HeartRateDayChart(points: hr, restingHR: day?.restingHR ?? 60, maxHR: model.profile.maxHR)
             }
         }
@@ -104,7 +150,7 @@ struct GenericDetailView: View {
             }
         }
         if let workouts = day?.workouts, !workouts.isEmpty {
-            Card(title: "Entrenamientos de hoy", symbol: "figure.run") {
+            Card(title: "Entrenamientos", symbol: "figure.run") {
                 ForEach(workouts) { w in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -128,21 +174,21 @@ struct GenericDetailView: View {
     // MARK: Estrés
 
     @ViewBuilder private var stressContent: some View {
-        if let live = model.live, live.isFresh, let s = live.stress {
-            Card(title: "Ahora", symbol: "dot.radiowaves.left.and.right") {
-                HStack {
-                    Text("\(s)").font(.system(size: 40, weight: .bold, design: .rounded)).foregroundStyle(stressColor(s))
-                    VStack(alignment: .leading) {
-                        Text(Stress.label(s)).font(.headline)
-                        Text("Última lectura \(live.age)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let hr = live.heartRate { Label("\(Int(hr)) lpm", systemImage: "heart.fill").foregroundStyle(.red) }
-                }
+        if isToday, let live = model.live {
+            if let s = live.currentStress() {
+                liveCard("Ahora", s, note: "Última lectura \(live.age())", heartRate: live.heartRate)
+            } else if let last = live.lastKnown() {
+                liveCard("Última medida", last.value, note: LiveState.age(of: last.date), heartRate: nil)
             }
         }
         if let points = day?.stressTimeline, !points.isEmpty {
             Card(title: "Cada 15 minutos", symbol: "clock") { StressTimeline(points: points) }
+        } else {
+            Card(title: "Cada 15 minutos", symbol: "clock") {
+                Text(isToday ? "Aún no hay ratos quietos con pulso hoy. Aparecerán aquí según los mida el reloj."
+                             : "Ese día no hay ratos quietos con pulso del reloj.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
         }
         NavigationLink(value: Route.breathe) {
             Card {
@@ -165,11 +211,25 @@ struct GenericDetailView: View {
         }
     }
 
+    private func liveCard(_ title: String, _ s: Int, note: String, heartRate: Double?) -> some View {
+        Card(title: title, symbol: "dot.radiowaves.left.and.right") {
+            HStack {
+                Text("\(s)").font(.system(size: 40, weight: .bold, design: .rounded)).foregroundStyle(stressColor(s))
+                VStack(alignment: .leading) {
+                    Text(Stress.label(s)).font(.headline)
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let heartRate { Label("\(Int(heartRate)) lpm", systemImage: "heart.fill").foregroundStyle(.red) }
+            }
+        }
+    }
+
     // MARK: Energía
 
     @ViewBuilder private var energyContent: some View {
         if let points = day?.battery, points.count > 1 {
-            Card(title: "Hoy", symbol: "bolt.fill") {
+            Card(title: "A lo largo del día", symbol: "bolt.fill") {
                 Chart(points) { p in
                     AreaMark(x: .value("Hora", Double(p.minute) / 60), y: .value("Energía", p.value))
                         .foregroundStyle(LinearGradient(colors: [.mint.opacity(0.35), .mint.opacity(0)], startPoint: .top, endPoint: .bottom))
@@ -190,7 +250,7 @@ struct GenericDetailView: View {
             }
             LazyVGrid(columns: twoColumns, spacing: 12) {
                 StatTile(title: "Al despertar", value: "\(points.first?.value ?? 0)", unit: "%", note: "Según tu recuperación")
-                StatTile(title: "Ahora", value: "\(points.last?.value ?? 0)", unit: "%",
+                StatTile(title: isToday ? "Ahora" : "Al acabar el día", value: "\(points.last?.value ?? 0)", unit: "%",
                          note: "\(((points.last?.value ?? 0) - (points.first?.value ?? 0)).formatted(.number.sign(strategy: .always(includingZero: false)))) desde que te levantaste",
                          noteColor: (points.last?.value ?? 0) >= (points.first?.value ?? 0) ? .green : .orange)
             }
@@ -204,7 +264,7 @@ struct GenericDetailView: View {
         case .strain:
             "Carga cardiovascular de 0 a 21. Cada minuto cuenta según tu zona de FC de reserva (entre tu FC en reposo y tu máxima): de 1 en la zona 1 a 5 en la zona 5. Cuanto más alto, más cuesta subir. La carga compara tu esfuerzo medio de 7 días con el de 28."
         case .stress:
-            "Cada 15 minutos quieto: cuánto sube tu pulso sobre el que sueles tener despierto y sin moverte (tus últimos 21 días). Si hay una lectura de HRV cerca, sube o baja un poco la nota según tu HRV normal de día. Se ignoran los ratos con más de 120 pasos, los entrenamientos y la hora siguiente, y el sueño. Los primeros días usa una estimación hasta conocerte. El estrés de ahora usa las lecturas de los últimos 15 minutos."
+            "Cada 15 minutos quieto: cuánto sube tu pulso sobre el que sueles tener despierto y sin moverte (tus últimos 21 días). Si hay una lectura de HRV cerca, sube o baja un poco la nota según tu HRV normal de día. Se ignoran los ratos con más de 120 pasos, los entrenamientos y la hora siguiente, y el sueño. Los primeros días usa una estimación hasta conocerte. El estrés de ahora usa la última lectura de pulso y los 15 minutos anteriores; mientras te mueves o el reloj no mide, se queda la última medida."
         case .energy:
             "Empiezas el día con la energía que marca tu recuperación. El esfuerzo y el estrés la gastan, los ratos más tranquilos de lo habitual la recargan poco a poco y, despierto sin más datos, baja despacio."
         case .sleep:
@@ -240,12 +300,15 @@ struct ZoneBars: View {
 
 struct SleepDetailView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var date: Date?
 
-    private var day: DayScores? { model.today }
+    private var day: DayScores? { model.day(date) }
+    private var isToday: Bool { day.map { Calendar.current.isDateInToday($0.date) } ?? true }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                DayStepper(date: $date).tint(.white)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Calidad del sueño").font(.subheadline).foregroundStyle(.secondary)
                     Text(Copy.sleepQuality(day?.sleepScore))
@@ -286,7 +349,7 @@ struct SleepDetailView: View {
                     }
                 }
 
-                if let need = day?.tonightNeed {
+                if isToday, let need = day?.tonightNeed {
                     Card(title: "Esta noche", symbol: "moon.stars.fill") {
                         HStack(alignment: .firstTextBaseline) {
                             Text(hours(need.total)).font(.system(.title2, design: .rounded, weight: .bold))
@@ -319,11 +382,11 @@ struct SleepDetailView: View {
     }
 
     private var summary: String {
-        guard let sleep = day?.sleep else { return "No hay datos de sueño de anoche." }
+        guard let sleep = day?.sleep else { return isToday ? "No hay datos de sueño de anoche." : "No hay datos de sueño de esa noche." }
         let need = day?.sleepNeed?.total ?? model.profile.sleepNeedHours * 3600
         let diff = sleep.asleep - need
         if diff >= 0 { return "Dormiste lo que necesitabas, con \(hours(diff)) de margen." }
-        return "Te faltaron \(hours(-diff)) para lo que necesitabas. Esa deuda se suma a lo que necesitas esta noche."
+        return "Te faltaron \(hours(-diff)) para lo que necesitabas. Esa deuda se suma a lo que necesitas la noche siguiente."
     }
 
     private func stage(_ name: String, _ seconds: TimeInterval, of total: TimeInterval, color: Color) -> some View {

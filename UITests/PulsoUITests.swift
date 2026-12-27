@@ -99,6 +99,21 @@ final class PulsoUITests: XCTestCase {
         assertAlive(app, "selección en la gráfica")
     }
 
+    /// El estrés de los días anteriores sigue guardado y se puede ver.
+    func testStressOfPreviousDays() {
+        let app = launch(["-detail", "stress"])
+        let back = app.buttons["Día anterior"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 20), "no está el selector de día")
+        XCTAssertFalse(app.buttons["Día siguiente"].firstMatch.isEnabled, "hoy es el último día")
+        back.tap()
+        XCTAssertTrue(app.staticTexts["Ayer"].waitForExistence(timeout: 5), "no pasa a ayer")
+        let measured = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'medidos'")).firstMatch
+        XCTAssertTrue(measured.waitForExistence(timeout: 5), "ayer no tiene estrés guardado")
+        app.buttons["Día siguiente"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Ayer"].waitForNonExistence(timeout: 5), "no vuelve a hoy")
+        assertAlive(app, "cambiando de día")
+    }
+
     func testBreathingSession() {
         let app = launch(["-detail", "respira"])
         let start = app.buttons["Empezar"]
