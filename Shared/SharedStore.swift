@@ -43,6 +43,13 @@ enum SharedStore {
         return d
     }()
 
+    private static let weekKey = "week.v1"
+    /// Última semana en pequeño, para el widget grande.
+    static var week: [DayLite] {
+        get { defaults.data(forKey: weekKey).flatMap { try? decoder.decode([DayLite].self, from: $0) } ?? [] }
+        set { defaults.set(try? encoder.encode(newValue), forKey: weekKey) }
+    }
+
     private static let savedAtKey = "days.savedAt"
     /// Cuándo se guardó todo por última vez (se ve en Ajustes › Diagnóstico).
     static var savedAt: Date? { defaults.object(forKey: savedAtKey) as? Date }
@@ -71,6 +78,7 @@ enum SharedStore {
             today.healthspan?.factors = []
             if let small = try? encoder.encode(today) { defaults.set(small, forKey: todayKey) }
         }
+        week = days.suffix(7).map { DayLite(date: $0.date, recovery: $0.recovery, stress: $0.stress) }
         defaults.set(Date.now, forKey: savedAtKey)
         return true
     }
@@ -130,4 +138,12 @@ enum SharedStore {
         get { defaults.bool(forKey: demoKey) }
         set { defaults.set(newValue, forKey: demoKey) }
     }
+}
+
+/// Lo mínimo de cada día para la tira semanal.
+struct DayLite: Codable, Identifiable, Equatable {
+    var date: Date
+    var recovery: Int?
+    var stress: Int?
+    var id: Date { date }
 }

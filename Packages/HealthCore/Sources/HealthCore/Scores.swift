@@ -223,14 +223,24 @@ public enum Strain {
 
 public enum Stress {
     static let quarter: TimeInterval = 900
-    /// Lo que tarda el pulso en volver a lo normal tras entrenar.
-    static let cooldown: TimeInterval = 3600
+    /// Lo que tarda el pulso en volver a lo normal tras entrenar: lo que duró el entreno, entre media hora y dos horas.
+    static func cooldown(after w: Interval) -> TimeInterval { clamp(w.end.timeIntervalSince(w.start), 1800, 7200) }
     /// Días anteriores con los que se calcula tu normal. Hay que leer estos de más para que el primer día mostrado ya lo tenga.
     public static let referenceDays = 21
+    /// Más pasos o más kcal activas en 15 minutos no es estar quieto (recoger o cocinar gasta sin apenas pasos).
+    public static let stillSteps = 120.0
+    public static let stillEnergy = 10.0
 
-    /// Entrenando o en la hora siguiente: el pulso alto es del ejercicio, no estrés.
+    /// Kcal en 15 minutos a partir de las que te mueves. Sube si tu gasto habitual ya es alto (trabajo activo,
+    /// u otra app que lo reparte por todo el día): si no, ningún rato contaría como quieto.
+    static func energyLimit(_ byQuarter: [Int: Double]) -> Double {
+        let used = byQuarter.values.filter { $0 > 0 }
+        return used.count >= 12 ? max(stillEnergy, 1.5 * median(Array(used))) : stillEnergy
+    }
+
+    /// Entrenando o recuperándote: el pulso alto es del ejercicio, no estrés.
     public static func isRecovering(from workouts: [Interval], at date: Date) -> Bool {
-        workouts.contains { $0.start <= date && $0.end.addingTimeInterval(cooldown) > date }
+        workouts.contains { $0.start <= date && $0.end.addingTimeInterval(cooldown(after: $0)) > date }
     }
 
     /// Tu normal despierto y quieto. La FC en reposo y la HRV de la noche no valen como referencia:
@@ -238,53 +248,92 @@ public enum Stress {
     public struct Reference: Codable, Equatable, Sendable {
         /// Pulso habitual despierto y sin moverte.
         public var calmHR: Double
+        /// Lo que suele subir y bajar ese pulso sin que pase nada (una desviación típica).
+        public var spread: Double
         /// HRV diurna (logaritmo). nil si aún hay pocas lecturas: entonces solo cuenta el pulso.
         public var hrv: Baseline?
+        /// Aún es una estimación: faltan días con el reloj puesto.
+        public var estimated: Bool
 
-        /// Sin historial todavía: despierto y sentado se suele estar ~20 % sobre el reposo nocturno.
-        public static func fallback(restingHR: Double) -> Reference { Reference(calmHR: restingHR * 1.2, hrv: nil) }
+        public init(calmHR: Double, spread: Double = 8, hrv: Baseline? = nil, estimated: Bool = false) {
+            self.calmHR = calmHR
+            self.spread = spread
+            self.hrv = hrv
+            self.estimated = estimated
+        }
 
-        /// Mediana del pulso de los tramos quietos de días anteriores. Hace falta el equivalente a unas 10 horas.
-        /// Se acota respecto al reposo nocturno para que una mala racha larga no acabe pasando por normal.
+        /// Las versiones anteriores no guardaban `spread` ni `estimated`.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            calmHR = try c.decode(Double.self, forKey: .calmHR)
+            spread = try c.decodeIfPresent(Double.self, forKey: .spread) ?? 8
+            hrv = try c.decodeIfPresent(Baseline.self, forKey: .hrv)
+            estimated = try c.decodeIfPresent(Bool.self, forKey: .estimated) ?? false
+        }
+
+        /// Sin historial todavía: despierto y sentado se suele estar un 35 % por encima del mínimo de la noche.
+        public static func fallback(restingHR: Double) -> Reference {
+            Reference(calmHR: restingHR * 1.35, spread: 8, estimated: true)
+        }
+
+        /// Mediana y dispersión del pulso de los tramos quietos de días anteriores. Hace falta el equivalente a unas 10 horas.
+        /// La dispersión se mide hacia arriba (del percentil 50 al 84), que es hacia donde va el estrés.
+        /// El tope frente al reposo nocturno es amplio: quien está en forma pasa de 45 durmiendo a 70 sentado.
         static func from(calmHR: [Double], awakeHRV: [Double], restingHR: Double) -> Reference {
             var r = fallback(restingHR: restingHR)
-            if calmHR.count >= 40 { r.calmHR = clamp(median(calmHR), restingHR * 1.1, restingHR * 1.5) }
+            if calmHR.count >= 40 {
+                let middle = median(calmHR)
+                r.calmHR = clamp(middle, restingHR * 1.05, restingHR * 1.85)
+                r.spread = clamp((percentile(calmHR, 0.84) ?? middle) - middle, 5, 12)
+                r.estimated = false
+            }
             r.hrv = Baseline.from(awakeHRV.filter { $0 > 0 }.map(log), minCount: 10, sdFloor: 0.2)
             return r
         }
     }
 
-    /// Estrés 0–100 de un tramo en reposo. Con tu pulso habitual sale 10; a +45 % de tu FC en reposo, 100.
-    /// La HRV corrige como mucho ±25 puntos: una lectura suelta es ruidosa y no basta para dar estrés alto.
-    static func value(meanHR: Double, hrv: Double?, restingHR: Double, reference: Reference) -> Int {
-        var raw = 0.1 + (meanHR - reference.calmHR) / (0.5 * restingHR)
-        if let hrv, hrv > 0, let base = reference.hrv {
-            raw = max(raw, 0) - 0.25 * clamp(base.z(log(hrv)) / 2, -1, 1)
-        }
-        return Int((clamp(raw, 0, 1) * 100).rounded())
+    /// Estrés 0–100 de un tramo quieto, medido en tus propias desviaciones: con tu pulso habitual sale 25,
+    /// una desviación por encima 50, dos 75 y tres 90. Cada nivel es, por tanto, un escalón de lo que tú sueles variar.
+    /// La HRV corrige como mucho ¾ de escalón: una lectura suelta es ruidosa y no basta para dar estrés alto.
+    static func value(meanHR: Double, hrv: Double?, reference: Reference) -> Int {
+        var z = (meanHR - reference.calmHR) / max(reference.spread, 1)
+        if let hrv, hrv > 0, let base = reference.hrv { z -= 0.5 * clamp(base.z(log(hrv)), -1.5, 1.5) }
+        return Int((100 / (1 + exp(-log(3) * (z - 1)))).rounded())
     }
 
     /// Tramo de 15 minutos despierto y quieto.
     struct CalmQuarter {
         var index: Int
+        /// Pulso del tramo (mediana: un pico al levantarte no lo mueve).
         var meanHR: Double
     }
 
-    /// Se saltan los tramos con más de 120 pasos (movimiento ≠ estrés), los de entrenamiento y la hora siguiente
-    /// (el pulso tarda en bajar) y las horas de sueño.
-    static func calmQuarters(day: Date, heartRate: [Sample], stepsByQuarter: [Int: Double],
-                             workouts: [Interval], sleeps: [Interval]) -> [CalmQuarter] {
+    /// Se saltan los tramos con movimiento (pasos o gasto de energía), los de entrenamiento y su recuperación, y el sueño.
+    /// También los que tienen el pulso de un esfuerzo serio sin entreno apuntado: sentado no se llega ahí.
+    static func calmQuarters(day: Date, heartRate: [Sample], stepsByQuarter: [Int: Double], energyByQuarter: [Int: Double] = [:],
+                             workouts: [Interval], sleeps: [Interval], restingHR: Double? = nil, maxHR: Double = 190) -> [CalmQuarter] {
         let start = Calendar.current.startOfDay(for: day)
         let hrByQuarter = Sample.byQuarter(heartRate, dayStart: start)
+        let energyLimit = energyLimit(energyByQuarter)
+        func moving(_ q: Int) -> Bool { (stepsByQuarter[q] ?? 0) > stillSteps || (energyByQuarter[q] ?? 0) > energyLimit }
+        let effort = restingHR.map { $0 + 0.5 * (maxHR - $0) } ?? .infinity
         return (0..<96).compactMap { q in
-            if (stepsByQuarter[q] ?? 0) > 120 { return nil }
+            if moving(q) { return nil }
             let from = start.addingTimeInterval(Double(q) * quarter)
             let to = from.addingTimeInterval(quarter)
-            if workouts.contains(where: { $0.start < to && $0.end.addingTimeInterval(cooldown) > from }) { return nil }
+            if workouts.contains(where: { $0.start < to && $0.end.addingTimeInterval(cooldown(after: $0)) > from }) { return nil }
             if sleeps.contains(where: { $0.start < to && $0.end > from }) { return nil }
-            return mean((hrByQuarter[q] ?? []).map(\.value)).map { CalmQuarter(index: q, meanHR: $0) }
+            var samples = hrByQuarter[q] ?? []
+            // Recién sentado tras moverte, el pulso tarda unos minutos en bajar.
+            if moving(q - 1) { samples.removeAll { $0.date < from.addingTimeInterval(settle) } }
+            guard !samples.isEmpty else { return nil }
+            let hr = median(samples.map(\.value))
+            return hr < effort ? CalmQuarter(index: q, meanHR: hr) : nil
         }
     }
+
+    /// Lo que se descarta después de moverte.
+    static let settle: TimeInterval = 600
 
     /// Estrés cada 15 minutos en los tramos quietos.
     static func timeline(day: Date, quarters: [CalmQuarter], hrvSamples: [Sample], restingHR: Double?,
@@ -296,20 +345,18 @@ public enum Stress {
             // HRV del tramo o de la media hora alrededor (el reloj la mide pocas veces al día).
             let middle = start.addingTimeInterval((Double(c.index) + 0.5) * quarter)
             let near = hrvSamples.filter { abs($0.date.timeIntervalSince(middle)) < 1800 }.map(\.value)
-            return TimePoint(minute: c.index * 15,
-                             value: value(meanHR: c.meanHR, hrv: mean(near), restingHR: restingHR, reference: reference))
+            return TimePoint(minute: c.index * 15, value: value(meanHR: c.meanHR, hrv: mean(near), reference: reference))
         }
     }
 
-    /// Estrés ahora mismo con las lecturas de los últimos 15 minutos. nil si no hay pulso reciente o te estás moviendo.
-    public static func now(recentHR: [Sample], recentHRV: [Sample], recentSteps: Double, restingHR: Double?,
-                           reference: Reference?, at date: Date = Date()) -> Int? {
-        guard let restingHR, restingHR > 0, recentSteps <= 120 else { return nil }
-        let hr = recentHR.filter { date.timeIntervalSince($0.date) <= quarter }.map(\.value)
-        guard let m = mean(hr) else { return nil }
-        let hrv = recentHRV.filter { date.timeIntervalSince($0.date) <= 3600 }.map(\.value)
-        return value(meanHR: m, hrv: mean(hrv), restingHR: restingHR,
-                     reference: reference ?? .fallback(restingHR: restingHR))
+    /// Estrés de la última lectura y los 15 minutos anteriores. nil si no hay pulso reciente o te estás moviendo.
+    public static func now(recentHR: [Sample], recentHRV: [Sample], recentSteps: Double,
+                           recentEnergy: Double = 0, energyLimit: Double = stillEnergy, restingHR: Double?, reference: Reference?, at date: Date = Date()) -> Int? {
+        guard let restingHR, restingHR > 0, recentSteps <= stillSteps, recentEnergy <= energyLimit else { return nil }
+        let hr = recentHR.filter { (0...quarter).contains(date.timeIntervalSince($0.date)) }.map(\.value)
+        guard !hr.isEmpty else { return nil }
+        let hrv = recentHRV.filter { abs(date.timeIntervalSince($0.date)) <= 1800 }.map(\.value)
+        return value(meanHR: median(hr), hrv: mean(hrv), reference: reference ?? .fallback(restingHR: restingHR))
     }
 
     /// Media de los tramos de vigilia.
@@ -378,12 +425,12 @@ public enum Battery {
                 level -= effort * 0.08 + 0.3
             } else if let s = stressByQuarter[q] {
                 switch s {
-                case ..<10: level += 0.5                                  // más tranquilo de lo habitual: recarga
-                case ..<51: level -= 0.2                                  // normal: gasto basal
-                default: level -= 0.2 + Double(s - 50) / 50 * 0.9          // tensión: hasta −1,1 cada 15 min
+                case ..<15: level += 0.3                                  // bastante más tranquilo de lo habitual: recarga
+                case ..<51: level -= 0.3                                  // normal: gasto basal
+                default: level -= 0.3 + Double(s - 50) / 50 * 0.9          // tensión: hasta −1,2 cada 15 min
                 }
             } else {
-                level -= 0.25 // despierto sin datos: gasto basal
+                level -= 0.35 // moviéndote o sin datos: gasto basal
             }
             level = clamp(level, 0, 100)
             q += 1
@@ -467,7 +514,8 @@ public enum ScoreEngine {
             let nextSleep = i + 1 < sorted.count ? sorted[i + 1].sleep : nil
             let sleeps = [input.sleep, nextSleep].compactMap { $0 }.map { Interval(start: $0.start, end: $0.end) }
             let quarters = Stress.calmQuarters(day: input.date, heartRate: input.heartRate, stepsByQuarter: steps,
-                                               workouts: workoutIntervals, sleeps: sleeps)
+                                               energyByQuarter: input.energyByQuarter,
+                                               workouts: workoutIntervals, sleeps: sleeps, restingHR: restingHR, maxHR: profile.maxHR)
             let reference = restingHR.map {
                 Stress.Reference.from(calmHR: calmHR.suffix(Stress.referenceDays).flatMap { $0 },
                                       awakeHRV: awakeHRV.suffix(Stress.referenceDays).flatMap { $0 },
@@ -535,6 +583,7 @@ public enum ScoreEngine {
             day.recommendedBedtime = SleepScore.bedtime(need: tonight, recentWakeTimes: wakeTimes, tonight: input.date)
             day.stressTimeline = stress
             day.stressReference = reference
+            day.stillEnergy = Stress.energyLimit(input.energyByQuarter)
             day.stressMinutes = Stress.minutes(stress)
             day.battery = battery
             day.zoneMinutes = effort?.zones

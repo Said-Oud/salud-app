@@ -47,6 +47,7 @@ extension DayInput {
         d.hrvSamples = hrvSamples.filter { $0.value.isFinite && (3...300).contains($0.value) }.sorted { $0.date < $1.date }
         d.stepsByHour = stepsByHour.filter { $0.value.isFinite && $0.value >= 0 }
         d.stepsByQuarter = stepsByQuarter.filter { $0.value.isFinite && $0.value >= 0 }
+        d.energyByQuarter = energyByQuarter.filter { $0.value.isFinite && $0.value >= 0 }
         d.workouts = workouts.filter { $0.end > $0.start }
         d.workoutInfos = workoutInfos.filter { $0.end > $0.start }
         d.extras = extras.filter { $0.value.isFinite }

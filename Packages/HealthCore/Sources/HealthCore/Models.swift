@@ -108,6 +108,8 @@ public struct DayScores: Codable, Equatable, Sendable, Identifiable {
     public var stressMinutes: [Int]?
     /// Tu normal despierto y quieto con el que se compara el estrés de este día.
     public var stressReference: Stress.Reference?
+    /// Kcal en 15 minutos a partir de las que ese día no se te considera quieto.
+    public var stillEnergy: Double?
     public var battery: [TimePoint]?
     public var zoneMinutes: [Double]?
     public var workouts: [WorkoutInfo]?
@@ -163,6 +165,8 @@ public struct DayInput: Sendable {
     public var workouts: [Interval]
     /// Pasos por cuarto de hora (0–95). Si está vacío se usa stepsByHour.
     public var stepsByQuarter: [Int: Double] = [:]
+    /// Kcal activas por cuarto de hora: detectan moverse sin dar pasos.
+    public var energyByQuarter: [Int: Double] = [:]
     public var workoutInfos: [WorkoutInfo] = []
     public var rmssd: Double?
     public var respiratoryRate: Double?

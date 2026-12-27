@@ -49,7 +49,7 @@ final class PulsoUITests: XCTestCase {
     }
 
     func testEveryDetailScreen() {
-        for detail in ["recovery", "sleep", "stress", "strain", "energy", "edad", "diario", "respira", "salud"] {
+        for detail in ["recovery", "sleep", "stress", "strain", "energy", "edad", "diario", "respira", "salud", "widgets"] {
             let app = launch(["-detail", detail])
             sleep(1)
             scrollThrough(app, detail)
@@ -114,6 +114,16 @@ final class PulsoUITests: XCTestCase {
         assertAlive(app, "cambiando de día")
     }
 
+    /// Los avisos se ven en Ajustes y no se pueden tocar hasta dar permiso.
+    func testAlertSettings() {
+        let app = launch(["-tab", "2"])
+        let button = app.buttons["Activar avisos"].firstMatch
+        for _ in 0..<4 where !button.exists { app.swipeUp() }
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "no está el botón de activar avisos")
+        XCTAssertTrue(app.switches.matching(NSPredicate(format: "label CONTAINS 'Estrés alto'")).firstMatch.exists, "falta el aviso de estrés")
+        assertAlive(app, "avisos")
+    }
+
     func testBreathingSession() {
         let app = launch(["-detail", "respira"])
         let start = app.buttons["Empezar"]
@@ -143,7 +153,7 @@ final class PulsoUITests: XCTestCase {
     /// Tocar un widget abre su pantalla, estés donde estés.
     func testWidgetLinksOpenTheirScreen() throws {
         let app = launch(["-tab", "2"])
-        for (link, title) in [("pulso://estres", "Estrés"), ("pulso://ahora", "Energía")] {
+        for (link, title) in [("pulso://estres", "Estrés"), ("pulso://ahora", "Energía"), ("pulso://sueno", "Sueño"), ("pulso://respira", "Respirar")] {
             app.open(try XCTUnwrap(URL(string: link)))
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(link) no abre \(title)")
         }

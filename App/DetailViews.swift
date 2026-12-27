@@ -190,6 +190,7 @@ struct GenericDetailView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        if let ref = day?.stressReference { StressReferenceCard(reference: ref, live: isToday ? model.live : nil) }
         NavigationLink(value: Route.breathe) {
             Card {
                 HStack {
@@ -264,12 +265,54 @@ struct GenericDetailView: View {
         case .strain:
             "Carga cardiovascular de 0 a 21. Cada minuto cuenta según tu zona de FC de reserva (entre tu FC en reposo y tu máxima): de 1 en la zona 1 a 5 en la zona 5. Cuanto más alto, más cuesta subir. La carga compara tu esfuerzo medio de 7 días con el de 28."
         case .stress:
-            "Cada 15 minutos quieto: cuánto sube tu pulso sobre el que sueles tener despierto y sin moverte (tus últimos 21 días). Si hay una lectura de HRV cerca, sube o baja un poco la nota según tu HRV normal de día. Se ignoran los ratos con más de 120 pasos, los entrenamientos y la hora siguiente, y el sueño. Los primeros días usa una estimación hasta conocerte. El estrés de ahora usa la última lectura de pulso y los 15 minutos anteriores; mientras te mueves o el reloj no mide, se queda la última medida."
+            "Cada 15 minutos quieto se compara tu pulso con el que sueles tener despierto y sin moverte, según tus últimos 21 días. Con tu pulso de siempre sale 25; por cada escalón de lo que tú sueles variar, sube un nivel: Normal, Medio y Alto. Una lectura de HRV cercana lo corrige un poco. No cuentan los ratos en movimiento (por pasos o por gasto de energía), los 10 minutos siguientes, los entrenamientos y su recuperación, ni el sueño. El estrés de ahora usa la última lectura de pulso y los 15 minutos anteriores; mientras te mueves o el reloj no mide, se queda la última medida."
         case .energy:
             "Empiezas el día con la energía que marca tu recuperación. El esfuerzo y el estrés la gastan, los ratos más tranquilos de lo habitual la recargan poco a poco y, despierto sin más datos, baja despacio."
         case .sleep:
             ""
         }
+    }
+}
+
+/// De dónde sale el número: tu pulso normal y a partir de cuánto cambia de nivel.
+struct StressReferenceCard: View {
+    var reference: Stress.Reference
+    var live: LiveState?
+
+    var body: some View {
+        Card(title: "Por qué sale este número", symbol: "questionmark.circle") {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(Int(reference.calmHR.rounded()))").font(.system(.title, design: .rounded, weight: .bold))
+                Text("lpm es tu pulso normal despierto y quieto").font(.subheadline).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                level("Normal", 0.05, .green)
+                level("Medio", 1.04, .orange)
+                level("Alto", 2.05, .red)
+            }
+            if let live, live.isFresh(), let hr = live.heartRate {
+                Text("Ahora tienes \(Int(hr.rounded())): \(difference(hr)).").font(.subheadline)
+            }
+            Text(reference.estimated
+                 ? "Todavía es una estimación. Tras unos días con el reloj puesto se ajustará a ti."
+                 : "Calculado con tus \(Stress.referenceDays) días anteriores.\(reference.hrv == nil ? "" : " La HRV puede mover el resultado hasta tres cuartos de nivel.")")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func level(_ name: String, _ steps: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text("desde \(Int((reference.calmHR + steps * reference.spread).rounded(.up)))")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func difference(_ hr: Double) -> String {
+        let d = Int((hr - reference.calmHR).rounded())
+        if abs(d) <= 1 { return "lo de siempre" }
+        return d > 0 ? "\(d) por encima de lo normal en ti" : "\(-d) por debajo de lo normal en ti"
     }
 }
 

@@ -73,7 +73,8 @@ final class HealthKitService {
         async let sleepQ = sleep(from: start - 86400, to: end)
         async let workoutQ = orEmpty([]) { try await self.workouts(from: start, to: end) }
         // Pasos y entrenos no se dan por vacíos si fallan (iPhone bloqueado…): sin ellos, moverse pasaría por estrés.
-        async let stepsQ = orEmpty([:]) { try await self.quarterSteps(from: start, to: end) }
+        async let stepsQ = orEmpty([:]) { try await self.quarterSums(.stepCount, unit: .count(), from: start, to: end) }
+        async let quarterEnergyQ = orEmpty([:]) { try await self.quarterSums(.activeEnergyBurned, unit: .kilocalorie(), from: start, to: end) }
         async let dailyStepsQ = dailySums(.stepCount, unit: .count(), from: start, to: end)
         async let energyQ = dailySums(.activeEnergyBurned, unit: .kilocalorie(), from: start, to: end)
         async let extrasQ = loadExtras(from: start, to: end)
@@ -88,6 +89,7 @@ final class HealthKitService {
         let sleepAll = try await sleepQ
         let workoutList = try await workoutQ
         let steps = try await stepsQ
+        let quarterEnergy = try await quarterEnergyQ
         let dailySteps = (try? await dailyStepsQ) ?? [:]
         let energy = (try? await energyQ) ?? [:]
         let vo2 = (try? await vo2Q) ?? []
@@ -123,6 +125,7 @@ final class HealthKitService {
             input.spo2 = mean(spo2.filter(inNight).map { $0.value * 100 })
             input.wristTemp = temp.last { $0.startDate >= window.0 - 3600 && $0.startDate <= window.1 + 3600 }?.value
             input.stepsByQuarter = steps[day] ?? [:]
+            input.energyByQuarter = quarterEnergy[day] ?? [:]
             input.workoutInfos = workoutList.filter { $0.end >= day && $0.start < next }
             input.naps = naps(on: day, samples: sleepAll)
             input.extras = extras[day] ?? [:]
@@ -157,8 +160,10 @@ final class HealthKitService {
     struct LiveReadings {
         var heartRate: [Sample]
         var hrv: [Sample]
-        /// Desde 15 minutos antes de la última lectura de pulso hasta ahora.
+        /// Pasos por cada 15 minutos, desde un cuarto de hora antes de la última lectura de pulso.
         var steps: Double
+        /// Kcal activas por cada 15 minutos en ese mismo rato.
+        var energy: Double
         /// Entrenos de las últimas horas, aunque el día aún no se haya recalculado.
         var workouts: [Interval]
     }
@@ -171,9 +176,13 @@ final class HealthKitService {
         let hr = try await quantity(.heartRate, unit: bpm, from: end - 3 * 3600, to: end).map { Sample(date: $0.startDate, value: $0.value) }
         let since = (hr.last?.date ?? end) - 900
         let steps = try await orEmpty(0) { try await self.sum(.stepCount, unit: .count(), from: since, to: end) }
+        let energy = try await orEmpty(0) { try await self.sum(.activeEnergyBurned, unit: .kilocalorie(), from: since, to: end) }
+        // Si la última lectura es de hace rato, la ventana dura más de 15 minutos: se pasa a "por 15 minutos".
+        let share = 900 / max(900, end.timeIntervalSince(since))
         return LiveReadings(heartRate: hr,
                             hrv: ((try? await hrvQ) ?? []).map { Sample(date: $0.startDate, value: $0.value) },
-                            steps: steps,
+                            steps: steps * share,
+                            energy: energy * share,
                             workouts: try await workoutQ.map(\.interval))
     }
 
@@ -227,11 +236,11 @@ final class HealthKitService {
         return result
     }
 
-    /// Pasos por cuarto de hora, agrupados por día.
-    private func quarterSteps(from: Date, to: Date) async throws -> [Date: [Int: Double]] {
+    /// Suma por cuarto de hora (pasos, kcal activas), agrupada por día.
+    private func quarterSums(_ id: HKQuantityTypeIdentifier, unit: HKUnit, from: Date, to: Date) async throws -> [Date: [Int: Double]] {
         let predicate = HKQuery.predicateForSamples(withStart: from, end: to)
         let descriptor = HKStatisticsCollectionQueryDescriptor(
-            predicate: .quantitySample(type: HKQuantityType(.stepCount), predicate: predicate),
+            predicate: .quantitySample(type: HKQuantityType(id), predicate: predicate),
             options: .cumulativeSum,
             anchorDate: calendar.startOfDay(for: from),
             intervalComponents: DateComponents(minute: 15)
@@ -239,7 +248,7 @@ final class HealthKitService {
         let collection = try await descriptor.result(for: store)
         var result: [Date: [Int: Double]] = [:]
         collection.enumerateStatistics(from: from, to: to) { stats, _ in
-            guard let sum = stats.sumQuantity()?.doubleValue(for: .count()) else { return }
+            guard let sum = stats.sumQuantity()?.doubleValue(for: unit) else { return }
             let day = self.calendar.startOfDay(for: stats.startDate)
             let quarter = Int(stats.startDate.timeIntervalSince(day) / 900)
             result[day, default: [:]][quarter] = sum
@@ -410,7 +419,7 @@ final class HealthKitService {
 
     // MARK: Avisos de Salud
 
-    /// Avisa cuando llegan datos nuevos, también con la app cerrada (iOS lo limita a ~1 vez por hora).
+    /// Avisa cuando llegan datos nuevos, también con la app cerrada (iOS decide cada cuánto).
     func observeChanges(_ onChange: @escaping @Sendable (HKSampleType) async -> Void) {
         let background: [HKSampleType] = [
             HKQuantityType(.heartRateVariabilitySDNN),
@@ -428,8 +437,10 @@ final class HealthKitService {
             }
             store.execute(query)
         }
+        // Pulso, sueño y entrenos en cuanto lleguen del reloj: de ellos dependen los avisos y los widgets.
+        let urgent: [HKSampleType] = [HKQuantityType(.heartRate), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType()]
         for type in background + [HKQuantityType(.heartRate)] {
-            store.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
+            store.enableBackgroundDelivery(for: type, frequency: urgent.contains(type) ? .immediate : .hourly) { _, _ in }
         }
     }
 }

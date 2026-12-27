@@ -90,29 +90,6 @@ struct RingView: View {
     }
 }
 
-struct MetricRing: View {
-    var metric: Metric
-    var day: DayScores?
-    var size: CGFloat = 72
-    var lineWidth: CGFloat = 9
-    var showsTitle = true
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                RingView(progress: (metric.value(day) ?? 0) / metric.maxValue, color: metric.color(day), lineWidth: lineWidth)
-                Text(metric.text(day))
-                    .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
-                    .minimumScaleFactor(0.6)
-            }
-            .frame(width: size, height: size)
-            if showsTitle {
-                Text(metric.title).font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 /// Número con un decimal y coma (formato español).
 func dec1(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(1))) }
 /// Igual, con signo (+0,3 / −0,2).

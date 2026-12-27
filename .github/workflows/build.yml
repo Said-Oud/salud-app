@@ -191,13 +191,18 @@ jobs:
           shot 15k-cristal-respira light -detail respira -theme cristal
           shot 15m-cristal-tenido light -tab 0 -scroll dia -theme cristal -glassTinted YES
           shot 15l-cristal-sueno light -detail sleep -theme cristal
+          shot 16-widgets light -detail widgets
+          shot 16b-widgets-abajo light -detail widgets -bottom
+          shot 16c-widgets-oscuro dark -detail widgets
+          shot 16d-widgets-oscuro-abajo dark -detail widgets -bottom
+          shot 17-ajustes-avisos light -tab 2 -scroll avisos
           ls -la capturas
 
       # Miniaturas en el registro: permiten revisar el diseño sin descargar el artefacto.
       - name: Miniaturas de Liquid Glass
         run: |
           mkdir -p mini
-          for f in capturas/15*.png capturas/07-ajustes.png capturas/01-hoy.png capturas/01d-hoy-estres.png capturas/04-estres.png; do
+          for f in capturas/15*.png capturas/16*.png capturas/17*.png capturas/07-ajustes.png capturas/01-hoy.png capturas/01d-hoy-estres.png capturas/04-estres.png; do
             n=$(basename "$f" .png)
             sips -Z 1000 -s format jpeg -s formatOptions 55 "$f" --out "mini/$n.jpg" >/dev/null
             echo "@@IMG $n"; base64 -b 3000 -i "mini/$n.jpg"; echo "@@END"

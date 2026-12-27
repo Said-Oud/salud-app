@@ -25,7 +25,7 @@ enum LaunchOptions {
 
 /// Pantallas a las que se navega desde Hoy.
 enum Route: Hashable {
-    case metric(Metric), healthspan, journal, breathe, healthData
+    case metric(Metric), healthspan, journal, breathe, healthData, widgets
 
     init?(rawValue: String) {
         switch rawValue {
@@ -33,16 +33,21 @@ enum Route: Hashable {
         case "diario": self = .journal
         case "respira": self = .breathe
         case "salud": self = .healthData
+        case "widgets": self = .widgets
         default: return nil
         }
     }
 
-    /// Pantallas que abre un widget: `pulso://estres`, `pulso://ahora`; `pulso://hoy` vuelve al inicio.
+    /// Pantallas que abre un widget o un aviso, como `pulso://estres`; `pulso://hoy` vuelve al inicio.
     static func path(for url: URL) -> [Route]? {
         guard url.scheme == "pulso" else { return nil }
         switch url.host() {
         case "estres": return [.metric(.stress)]
         case "ahora": return [.metric(.energy)]
+        case "sueno": return [.metric(.sleep)]
+        case "recuperacion": return [.metric(.recovery)]
+        case "respira": return [.breathe]
+        case "diario": return [.journal]
         case "hoy": return []
         default: return nil
         }
@@ -52,6 +57,7 @@ enum Route: Hashable {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Notifier.shared.start()
         AppModel.shared.startObservingAtLaunch()
         return true
     }
@@ -61,7 +67,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct PulsoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
-    @State private var tab = LaunchOptions.tab
     @AppStorage(AppTheme.storageKey) private var themeRaw = LaunchOptions.value(after: "-theme") ?? AppTheme.suave.rawValue
     private var theme: AppTheme { LaunchOptions.value(after: "-theme").flatMap(AppTheme.init(rawValue:)) ?? AppTheme(rawValue: themeRaw) ?? .suave }
     @AppStorage(AppTheme.glassTintedKey) private var glassTinted = false
@@ -69,7 +74,7 @@ struct PulsoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $tab) {
+            TabView(selection: $model.tab) {
                 Tab("Hoy", systemImage: "heart.text.square.fill", value: 0) { TodayView() }
                 Tab("Tendencias", systemImage: "chart.xyaxis.line", value: 1) { TrendsView() }
                 Tab("Ajustes", systemImage: "gearshape.fill", value: 2) { SettingsView() }
@@ -80,11 +85,7 @@ struct PulsoApp: App {
             .environment(\.glassTinted, glassTinted)
             .preferredColorScheme(theme.colorScheme)
             .fontDesign(theme.fontDesign)
-            .onOpenURL { url in
-                guard let path = Route.path(for: url) else { return }
-                model.todayPath = path
-                tab = 0
-            }
+            .onOpenURL { model.open($0) }
             .task { await model.refresh(force: false) }
             .task(id: scenePhase) {
                 while scenePhase == .active, !Task.isCancelled {

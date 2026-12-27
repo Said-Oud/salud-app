@@ -97,34 +97,94 @@ final class ScoresTests: XCTestCase {
     // MARK: Estrés
 
     func testStressTimelineSkipsMovementWorkoutsAndSleep() {
-        let hr = (0..<96).map { Sample(date: day + Double($0) * 900 + 60, value: 85) }
+        let hr = (0..<96).map { Sample(date: day + Double($0) * 900 + 60, value: 95) }
         let quarters = Stress.calmQuarters(day: day, heartRate: hr, stepsByQuarter: [40: 500],
                                            workouts: [Interval(start: day + 18 * 3600, end: day + 19 * 3600)],
                                            sleeps: [Interval(start: day, end: day + 7 * 3600)])
         let points = Stress.timeline(day: day, quarters: quarters, hrvSamples: [], restingHR: 58, reference: nil)
-        XCTAssertEqual(points.count, 96 - 28 - 1 - 8) // el entrenamiento y la hora siguiente
+        XCTAssertEqual(points.count, 96 - 28 - 2 - 8) // andar y sentarse; el entrenamiento y la hora siguiente
         XCTAssertFalse(points.contains { $0.minute == 40 * 15 })
         XCTAssertGreaterThan(Stress.daily(points) ?? 0, 50)
         XCTAssertEqual(Stress.minutes(points).reduce(0, +), points.count * 15)
     }
 
     func testNormalAwakePulseIsNotStress() {
-        // 64 lpm despierto con 58 en reposo nocturno: relajado. 85 lpm sin moverse: estrés medio-alto.
+        // Sin historial y con 58 de noche: 72 sentado es relajado; 100 sin moverse, alto.
         let ref = Stress.Reference.fallback(restingHR: 58)
-        XCTAssertLessThan(Stress.value(meanHR: 64, hrv: nil, restingHR: 58, reference: ref), 26)
-        XCTAssertGreaterThan(Stress.value(meanHR: 85, hrv: nil, restingHR: 58, reference: ref), 50)
+        XCTAssertTrue(ref.estimated)
+        XCTAssertLessThan(Stress.value(meanHR: 72, hrv: nil, reference: ref), 26)
+        XCTAssertGreaterThan(Stress.value(meanHR: 100, hrv: nil, reference: ref), 75)
+    }
+
+    /// Cada nivel es un escalón de tu propia variación.
+    func testStressScaleFollowsYourOwnSpread() {
+        let ref = Stress.Reference(calmHR: 70, spread: 6)
+        XCTAssertEqual([64, 70, 76, 82, 88].map { Stress.value(meanHR: $0, hrv: nil, reference: ref) }, [10, 25, 50, 75, 90])
+        XCTAssertEqual(Stress.level(Stress.value(meanHR: 70, hrv: nil, reference: ref)), 0)
     }
 
     func testStressComparesWithYourAwakeNormal() {
-        // Pulso habitual despierto 76 (30 % sobre el nocturno) y HRV diurna de 35 ms, menor que la nocturna.
+        // Pulso habitual despierto 76 (31 % sobre el nocturno) y HRV diurna de 35 ms, menor que la nocturna.
         let ref = Stress.Reference.from(calmHR: (0..<200).map { 74 + Double($0 % 5) },
                                         awakeHRV: (0..<40).map { 33 + Double($0 % 5) }, restingHR: 58)
         XCTAssertEqual(ref.calmHR, 76)
-        XCTAssertLessThan(Stress.value(meanHR: 76, hrv: 35, restingHR: 58, reference: ref), 26)
-        XCTAssertLessThan(Stress.value(meanHR: 76, hrv: 15, restingHR: 58, reference: ref), 51) // una HRV baja sola no es estrés alto
-        XCTAssertGreaterThan(Stress.value(meanHR: 98, hrv: 22, restingHR: 58, reference: ref), 75)
+        XCTAssertEqual(ref.spread, 5) // el mínimo: con muy poca variación, 2 lpm de más no son estrés
+        XCTAssertFalse(ref.estimated)
+        XCTAssertLessThan(Stress.value(meanHR: 76, hrv: 35, reference: ref), 26)
+        XCTAssertLessThan(Stress.value(meanHR: 76, hrv: 15, reference: ref), 51) // una HRV baja sola no es estrés alto
+        XCTAssertGreaterThan(Stress.value(meanHR: 90, hrv: 22, reference: ref), 75)
         // Un pulso siempre altísimo no pasa por normal.
-        XCTAssertEqual(Stress.Reference.from(calmHR: Array(repeating: 110, count: 200), awakeHRV: [], restingHR: 58).calmHR, 87)
+        XCTAssertEqual(Stress.Reference.from(calmHR: Array(repeating: 130, count: 200), awakeHRV: [], restingHR: 58).calmHR, 58 * 1.85, accuracy: 0.01)
+    }
+
+    /// En forma: 44 de noche y 70 sentado. Antes el tope dejaba su normal en 66 y siempre salía estresado.
+    func testFitPersonIsNotAlwaysStressed() {
+        let ref = Stress.Reference.from(calmHR: (0..<200).map { 64 + Double($0 % 13) }, awakeHRV: [], restingHR: 44)
+        XCTAssertEqual(ref.calmHR, 70)
+        XCTAssertEqual(Stress.value(meanHR: 70, hrv: nil, reference: ref), 25)
+    }
+
+    func testChoresAndSettlingAreNotStress() {
+        // Pulso alto en los tramos 40 (sin pasos pero gastando) y al empezar el 41; el resto, tranquilo.
+        var hr: [Sample] = []
+        for five in (36 * 3)..<(48 * 3) { // cada 5 minutos
+            let high = (40 * 3..<41 * 3 + 2).contains(five)
+            hr.append(Sample(date: day + Double(five) * 300, value: high ? 100 : 70))
+        }
+        let quarters = Stress.calmQuarters(day: day, heartRate: hr, stepsByQuarter: [40: 60], energyByQuarter: [40: 22, 42: 3],
+                                           workouts: [], sleeps: [])
+        XCTAssertFalse(quarters.contains { $0.index == 40 })
+        XCTAssertEqual(quarters.first { $0.index == 41 }?.meanHR, 70)
+        XCTAssertEqual(quarters.count, 11)
+    }
+
+    /// Si otra app reparte gasto por todo el día, el límite sube: no puede quedarse el día entero sin estrés.
+    func testEnergyLimitAdaptsToInflatedDays() {
+        XCTAssertEqual(Stress.energyLimit([:]), 10)
+        XCTAssertEqual(Stress.energyLimit(Dictionary(uniqueKeysWithValues: (30..<90).map { ($0, 4) })), 10)
+        let inflated = Dictionary(uniqueKeysWithValues: (30..<90).map { ($0, 12.0) })
+        XCTAssertEqual(Stress.energyLimit(inflated), 18)
+        let hr = (30..<90).map { Sample(date: day + Double($0) * 900 + 700, value: 72) }
+        XCTAssertEqual(Stress.calmQuarters(day: day, heartRate: hr, stepsByQuarter: [:], energyByQuarter: inflated, workouts: [], sleeps: []).count, 60)
+    }
+
+    func testUnloggedExerciseIsNotStress() {
+        let hr = (0..<3).map { Sample(date: day + 40 * 900 + Double($0) * 300, value: 140) }
+        XCTAssertTrue(Stress.calmQuarters(day: day, heartRate: hr, stepsByQuarter: [:], workouts: [], sleeps: [],
+                                          restingHR: 58, maxHR: 187).isEmpty)
+    }
+
+    func testCooldownDependsOnWorkoutLength() {
+        func w(_ minutes: Double) -> [Interval] { [Interval(start: day, end: day + minutes * 60)] }
+        XCTAssertFalse(Stress.isRecovering(from: w(15), at: day + 50 * 60)) // paseo corto: media hora
+        XCTAssertTrue(Stress.isRecovering(from: w(180), at: day + 290 * 60)) // tirada larga: dos horas
+        XCTAssertFalse(Stress.isRecovering(from: w(180), at: day + 310 * 60))
+    }
+
+    /// Lo guardado por la versión anterior no tenía dispersión.
+    func testReadsOldReference() throws {
+        let r = try JSONDecoder().decode(Stress.Reference.self, from: Data(#"{"calmHR":71}"#.utf8))
+        XCTAssertEqual(r, Stress.Reference(calmHR: 71, spread: 8))
     }
 
     func testCalmDaysReadAsRelaxed() throws {
@@ -137,7 +197,7 @@ final class ScoresTests: XCTestCase {
                             hrvSamples: (8..<22).map { Sample(date: d + Double($0) * 3600, value: 34 + Double($0 % 6)) })
         }
         let today = try XCTUnwrap(ScoreEngine.compute(inputs, profile: Profile(age: 30), now: day + 23 * 3600).last)
-        XCTAssertLessThan(try XCTUnwrap(today.stress), 26)
+        XCTAssertLessThan(try XCTUnwrap(today.stress), 35) // un día como los demás: entre relajado y normal
         XCTAssertEqual(today.stressMinutes?.suffix(2).reduce(0, +), 0)
         XCTAssertNotNil(today.stressReference?.hrv)
     }

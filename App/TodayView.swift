@@ -21,6 +21,7 @@ struct TodayView: View {
                         hero
                         if model.needsAuthorization && !model.demoMode { authCard }
                         statusLine
+                        AlertsCard()
                         if day?.recovery == nil, !model.days.isEmpty, nights < Copy.nightsNeeded {
                             CalibratingCard(nights: nights)
                         }
@@ -84,6 +85,7 @@ struct TodayView: View {
                 case .journal: JournalView()
                 case .breathe: BreatheView()
                 case .healthData: HealthDataView()
+                case .widgets: WidgetGallery()
                 }
             }
             .refreshable { await model.refresh() }

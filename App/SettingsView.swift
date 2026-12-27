@@ -61,6 +61,12 @@ struct SettingsView: View {
                     } footer: {
                         Text("Si tienes la fecha de nacimiento y el sexo en tu ficha médica de Salud, Pulso los toma de ahí.")
                     }
+                    AlertSettings()
+                    Section {
+                        NavigationLink { WidgetGallery() } label: { Label("Widgets", systemImage: "square.grid.2x2.fill") }
+                    } footer: {
+                        Text("Cómo son y cómo ponerlos en la pantalla de inicio y en la de bloqueo.")
+                    }
                     Section {
                         Toggle("Modo demo", isOn: $model.demoMode)
                     } footer: {
@@ -84,6 +90,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(theme == .cristal ? .hidden : .automatic)
             .background { if theme == .cristal { TintedBackground(tint: .blue) } }
+            .defaultScrollAnchor(LaunchOptions.scroll == "avisos" ? UnitPoint(x: 0.5, y: 0.6) : .top)
             .navigationTitle("Ajustes")
             // Al cambiar edad, sexo o sueño se recalcula solo, cuando dejas de tocar.
             .onChange(of: model.profile) {

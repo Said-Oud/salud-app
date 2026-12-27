@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
     @Published var isLoading = false
     /// Pantallas abiertas en Hoy; aquí para que un widget pueda abrir la suya desde cualquier pestaña.
     @Published var todayPath: [Route] = LaunchOptions.route.map { [$0] } ?? []
+    @Published var tab = LaunchOptions.tab
     /// Paso en curso mientras carga ("Comprobando permisos…", "Leyendo Salud…").
     @Published var status: String?
     @Published var message: String?
@@ -66,6 +67,19 @@ final class AppModel: ObservableObject {
         if set.contains(tag) { set.remove(tag) } else { set.insert(tag) }
         journal[d] = set
         SharedStore.journal = journal
+    }
+
+    /// Abre la pantalla de un widget o de un aviso.
+    func open(_ url: URL) {
+        guard let path = Route.path(for: url) else { return }
+        todayPath = path
+        tab = 0
+    }
+
+    func updateAlerts() async {
+        guard !demoMode else { return }
+        await Notifier.shared.update(today: today, bedtime: tonightBedtime, sleepNeed: tonightNeed,
+                                     journaled: !(journal[Calendar.current.startOfDay(for: .now)] ?? []).isEmpty)
     }
 
     var today: DayScores? { days.last }
@@ -148,6 +162,7 @@ final class AppModel: ObservableObject {
             startObserving()
             await refreshLive(force: true)
             await save(computed)
+            await updateAlerts()
         } catch {
             guard !demoMode else { return }
             healthLog.error("Error: \(error.localizedDescription, privacy: .public)")
@@ -172,6 +187,7 @@ final class AppModel: ObservableObject {
         lastRefresh = .now
         if let live { setLive(live) } // el último tramo calculado puede ser más nuevo que la última lectura
         await save(computed)
+        await updateAlerts()
     }
 
     private func loadInputs(full: Bool) async throws {
@@ -260,13 +276,15 @@ final class AppModel: ObservableObject {
         let recovering = Stress.isRecovering(from: (today?.workouts ?? []).map(\.interval) + r.workouts, at: at)
         let exercising = !recovering && Stress.looksLikeExercise(recentHR: r.heartRate, restingHR: resting,
                                                                  maxHR: profile.maxHR, at: at)
+        let energyLimit = today?.stillEnergy ?? Stress.stillEnergy
         let stress = recovering || exercising ? nil : Stress.now(
-            recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps, restingHR: resting,
+            recentHR: r.heartRate, recentHRV: r.hrv, recentSteps: r.steps,
+            recentEnergy: r.energy, energyLimit: energyLimit, restingHR: resting,
             reference: today?.stressReference, at: at)
         // Sin pulso en las últimas horas se deja la lectura anterior con su hora, no una vacía de "ahora".
         setLive(LiveState(stress: stress, heartRate: last?.value ?? live?.heartRate, battery: today?.batteryNow,
                           date: last?.date ?? live?.date ?? .distantPast,
-                          moving: r.steps > 120 || exercising, recovering: recovering))
+                          moving: r.steps > Stress.stillSteps || r.energy > energyLimit || exercising, recovering: recovering))
     }
 
     private func setLive(_ state: LiveState) {
@@ -276,6 +294,7 @@ final class AppModel: ObservableObject {
         SharedStore.live = new
         WidgetCenter.shared.reloadTimelines(ofKind: "PulsoAhora")
         WidgetCenter.shared.reloadTimelines(ofKind: "PulsoEstres")
+        WidgetCenter.shared.reloadTimelines(ofKind: "PulsoWidget")
     }
 
     // MARK: Avisos de Salud
