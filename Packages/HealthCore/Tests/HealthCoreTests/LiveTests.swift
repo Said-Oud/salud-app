@@ -107,4 +107,31 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([DayScores].self, from: JSONEncoder().encode(days)), days)
         XCTAssertTrue(days.allSatisfy { $0.stress != nil && !($0.stressTimeline ?? []).isEmpty })
     }
+
+    /// A la 1 de la madrugada y sin dormir, lo medido despierto no es "la noche", y la energía sigue donde estaba.
+    func testAfterMidnightBeforeSleeping() throws {
+        func inputs(sleptTonight: Bool) -> [DayInput] {
+            (0..<20).map { i -> DayInput in
+                let d = Calendar.current.date(byAdding: .day, value: i - 19, to: day)!
+                let night = SleepSummary(start: d + 1800, end: d + 8 * 3600, inBed: 7.5 * 3600, asleep: 7 * 3600)
+                let isToday = i == 19
+                return DayInput(date: d, hrv: isToday ? 25 : 55, restingHR: isToday ? 80 : 56, sleep: isToday && !sleptTonight ? nil : night,
+                                heartRate: (0..<(isToday ? 4 : 96)).map { Sample(date: d + Double($0) * 900 + 60, value: 72) })
+            }
+        }
+        let awake = ScoreEngine.compute(inputs(sleptTonight: false), profile: Profile(), now: at(1))
+        let today = try XCTUnwrap(awake.last), yesterday = try XCTUnwrap(awake.dropLast().last)
+        XCTAssertEqual(today.awaitingSleep, true)
+        XCTAssertNil(today.recovery)
+        XCTAssertNil(today.hrv)
+        XCTAssertNotNil(yesterday.recovery)
+        XCTAssertEqual(today.battery?.first?.value, yesterday.batteryNow)
+        XCTAssertLessThanOrEqual(abs(try XCTUnwrap(today.batteryNow) - (try XCTUnwrap(yesterday.batteryNow))), 3)
+        XCTAssertEqual(today.stressTimeline?.count, 4)
+        // Ya de mañana sin sueño registrado (reloj sin seguimiento), las constantes de la madrugada sí cuentan.
+        let morning = try XCTUnwrap(ScoreEngine.compute(inputs(sleptTonight: false), profile: Profile(), now: at(9)).last)
+        XCTAssertNil(morning.awaitingSleep)
+        XCTAssertNotNil(morning.recovery)
+        XCTAssertNil(try XCTUnwrap(ScoreEngine.compute(inputs(sleptTonight: true), profile: Profile(), now: at(9)).last).awaitingSleep)
+    }
 }

@@ -9,6 +9,8 @@ struct TodayView: View {
     @Namespace private var zoom
 
     private var day: DayScores? { model.today }
+    private var nights: Int { model.days.suffix(60).compactMap(\.hrv).count }
+    private var awaitingSleep: Bool { day?.awaitingSleep == true }
     private var tint: Color { Metric.recovery.color(day) == .gray ? .blue : Metric.recovery.color(day) }
 
     var body: some View {
@@ -19,8 +21,8 @@ struct TodayView: View {
                         hero
                         if model.needsAuthorization && !model.demoMode { authCard }
                         statusLine
-                        if day?.recovery == nil, !model.days.isEmpty {
-                            CalibratingCard(nights: model.days.suffix(30).compactMap(\.hrv).count)
+                        if day?.recovery == nil, !model.days.isEmpty, nights < Copy.nightsNeeded {
+                            CalibratingCard(nights: nights)
                         }
                         if model.days.count >= 3 {
                             Card { WeekStrip(days: model.days) }
@@ -113,9 +115,9 @@ struct TodayView: View {
             RecoveryReasons(day: day)
 
             VStack(spacing: 6) {
-                Text(Copy.headline(day?.recovery))
+                Text(Copy.headline(day?.recovery, awaitingSleep: awaitingSleep, nights: nights))
                     .font(.system(.title, design: .rounded, weight: .bold))
-                Text(Copy.body(day?.recovery))
+                Text(Copy.body(day?.recovery, awaitingSleep: awaitingSleep, nights: nights))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -268,7 +270,7 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var tonightCard: some View {
-        if let need = day?.tonightNeed {
+        if let need = model.tonightNeed {
             NavigationLink(value: Route.metric(.sleep)) {
                 Card(title: "Esta noche", symbol: "moon.stars.fill") {
                     HStack(alignment: .firstTextBaseline) {
@@ -277,7 +279,7 @@ struct TodayView: View {
                             Text("de sueño que necesitas").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if let bed = day?.recommendedBedtime {
+                        if let bed = model.tonightBedtime {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(bed.formatted(date: .omitted, time: .shortened))
                                     .font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(.indigo)

@@ -199,7 +199,7 @@ struct RecoveryReasons: View {
 /// En lugar de un "—": cuántas noches faltan para tener recuperación.
 struct CalibratingCard: View {
     var nights: Int
-    var needed = 7
+    var needed = Copy.nightsNeeded
 
     var body: some View {
         Card {

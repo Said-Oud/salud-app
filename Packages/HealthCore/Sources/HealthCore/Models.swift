@@ -127,6 +127,8 @@ public struct DayScores: Codable, Equatable, Sendable, Identifiable {
     public var strengthMinutes: Double?
     /// Otros datos diarios de Salud (luz del día, peso, grasa, ejercicio…), por identificador.
     public var extras: [String: Double]?
+    /// Pasada la medianoche y aún sin dormir: la recuperación saldrá al despertar.
+    public var awaitingSleep: Bool?
 
     public var id: Date { date }
     /// Último valor de la batería del día.

@@ -54,6 +54,26 @@ extension DayInput {
     }
 }
 
+extension DayInput {
+    /// Es de madrugada y todavía no hay sueño de esta noche.
+    func isAwaitingSleep(now: Date, calendar: Calendar = .current) -> Bool {
+        let start = calendar.startOfDay(for: date)
+        return sleep == nil && now >= start && now < start.addingTimeInterval(5 * 3600)
+    }
+
+    /// Sin las constantes nocturnas: lo medido despierto después de medianoche no es de la noche.
+    func withoutNight() -> DayInput {
+        var d = self
+        d.hrv = nil
+        d.restingHR = nil
+        d.rmssd = nil
+        d.respiratoryRate = nil
+        d.spo2 = nil
+        d.wristTemp = nil
+        return d
+    }
+}
+
 extension Array where Element == DayInput {
     /// Limpia cada día, ordena y deja uno por fecha (el último que llegó gana).
     public func prepared(calendar: Calendar = .current) -> [DayInput] {

@@ -186,7 +186,7 @@ struct TrendChart: View {
                     AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
                 }
             } else {
-                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 5)) { _ in
+                AxisMarks(values: Self.ticks(points)) { _ in
                     AxisGridLine().foregroundStyle(.quaternary)
                     AxisValueLabel(format: .dateTime.day().month(.abbreviated))
                 }
@@ -241,6 +241,12 @@ struct TrendChart: View {
             result.append(Point(date: points[i].date, value: total / Double(window.count)))
         }
         return result
+    }
+
+    /// Cuatro o cinco fechas con dato, centradas en su barra. Las automáticas llegaban a poner el día siguiente al último.
+    static func ticks(_ points: [Point]) -> [Date] {
+        let step = max(1, Int((Double(points.count) / 4.5).rounded(.up)))
+        return stride(from: 0, to: points.count, by: step).map { points[$0].date.addingTimeInterval(12 * 3600) }
     }
 
     static func q(_ values: [Double], _ p: Double) -> Double {

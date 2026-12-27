@@ -356,16 +356,17 @@ public enum Stress {
 public enum Battery {
     /// Energía disponible cada 15 minutos desde que te despiertas.
     /// Empieza según la recuperación, la gastan el estrés y el esfuerzo, y la recargan los ratos de calma.
+    /// Con `carried` (aún no te has acostado) sigue desde medianoche con la energía que quedaba ayer.
     public static func timeline(day: Date, wake: Date?, recovery: Int?, stress: [TimePoint], heartRate: [Sample],
-                                restingHR: Double?, maxHR: Double, until end: Date) -> [TimePoint] {
+                                restingHR: Double?, maxHR: Double, until end: Date, carried: Int? = nil) -> [TimePoint] {
         let start = Calendar.current.startOfDay(for: day)
-        let wakeMinute = wake.map { max(0, Int($0.timeIntervalSince(start) / 60)) } ?? 7 * 60
+        let wakeMinute = carried != nil ? 0 : wake.map { max(0, Int($0.timeIntervalSince(start) / 60)) } ?? 7 * 60
         let lastMinute = min(24 * 60, Int(end.timeIntervalSince(start) / 60))
         guard lastMinute > wakeMinute else { return [] }
 
         let stressByQuarter = Dictionary(stress.map { ($0.minute / 15, $0.value) }, uniquingKeysWith: { a, _ in a })
         let rhr = restingHR ?? 60
-        var level = 10 + 0.85 * Double(recovery ?? 60)
+        var level = carried.map(Double.init) ?? 10 + 0.85 * Double(recovery ?? 60)
         var points = [TimePoint(minute: wakeMinute, value: Int(level.rounded()))]
 
         let hrByQuarter = Sample.byQuarter(heartRate, dayStart: start)
@@ -429,7 +430,9 @@ public enum ScoreEngine {
         var awakeHRV: [[Double]] = []
         let cal = Calendar.current
 
-        for (i, input) in sorted.enumerated() {
+        for (i, original) in sorted.enumerated() {
+            let awaitingSleep = original.isAwaitingSleep(now: now)
+            let input = awaitingSleep ? original.withoutNight() : original
             let history = sorted[max(0, i - 60)..<i]
             let hrvHistory = history.compactMap(\.hrv)
             let rhrHistory = history.compactMap(\.restingHR)
@@ -497,7 +500,8 @@ public enum ScoreEngine {
             let dayEnd = cal.date(byAdding: .day, value: 1, to: input.date) ?? input.date
             let battery = input.heartRate.isEmpty ? nil : Battery.timeline(
                 day: input.date, wake: input.sleep?.end, recovery: recovery, stress: stress,
-                heartRate: input.heartRate, restingHR: restingHR, maxHR: profile.maxHR, until: min(now, dayEnd))
+                heartRate: input.heartRate, restingHR: restingHR, maxHR: profile.maxHR, until: min(now, dayEnd),
+                carried: awaitingSleep ? previous?.batteryNow : nil)
 
             // Necesidad para esta noche (la que se muestra hoy).
             var tonightNights = Array(recentNights.prefix(2))
@@ -520,6 +524,7 @@ public enum ScoreEngine {
                 hrvBaseline: Baseline.from(hrvHistory.filter { $0 > 0 }.map(log), sdFloor: 0.08).map { exp($0.mean) },
                 restingHRBaseline: Baseline.from(rhrHistory, sdFloor: 2)?.mean
             )
+            day.awaitingSleep = awaitingSleep ? true : nil
             day.rmssd = input.rmssd
             day.respiratoryRate = input.respiratoryRate
             day.respiratoryRateBaseline = Baseline.from(rrHistory, sdFloor: 0.4)?.mean

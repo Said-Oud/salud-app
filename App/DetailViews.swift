@@ -349,12 +349,12 @@ struct SleepDetailView: View {
                     }
                 }
 
-                if isToday, let need = day?.tonightNeed {
+                if isToday, let need = model.tonightNeed {
                     Card(title: "Esta noche", symbol: "moon.stars.fill") {
                         HStack(alignment: .firstTextBaseline) {
                             Text(hours(need.total)).font(.system(.title2, design: .rounded, weight: .bold))
                             Spacer()
-                            if let bed = day?.recommendedBedtime {
+                            if let bed = model.tonightBedtime {
                                 Text("Acuéstate a las \(bed.formatted(date: .omitted, time: .shortened))")
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(.indigo)
                             }

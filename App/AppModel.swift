@@ -71,6 +71,10 @@ final class AppModel: ObservableObject {
     var today: DayScores? { days.last }
     var yesterday: DayScores? { days.dropLast().last }
 
+    /// La noche que viene. De madrugada y sin dormir aún, es la que se calculó ayer.
+    var tonightNeed: SleepNeed? { today?.awaitingSleep == true ? today?.sleepNeed : today?.tonightNeed }
+    var tonightBedtime: Date? { today?.awaitingSleep == true ? yesterday?.recommendedBedtime : today?.recommendedBedtime }
+
     /// Pide la ventana de permisos; si en 3 s la app sigue activa y sin permiso, es que no se ha mostrado.
     func requestAuthorization() {
         authTrigger.toggle()
@@ -137,7 +141,7 @@ final class AppModel: ObservableObject {
             healthLog.notice("Calculados \(computed.count) días; HRV hoy: \(computed.last?.hrv ?? -1)")
             days = computed
             lastRefresh = .now
-            message = computed.last?.hrv == nil
+            message = computed.last?.hrv == nil && computed.last?.awaitingSleep != true
                 ? "Sin HRV de anoche: lleva el reloj al dormir para calcular la recuperación."
                 : nil
             SharedStore.healthReady = true
@@ -211,8 +215,18 @@ final class AppModel: ObservableObject {
     private func loadDemo() async {
         let profile = self.profile
         let (computed, lastHR) = await Task.detached(priority: .userInitiated) { () -> ([DayScores], Sample?) in
-            let inputs = DemoData.inputs()
-            return (ScoreEngine.compute(inputs, profile: profile), inputs.last?.heartRate.last { $0.date <= .now })
+            // Sin horas futuras. De madrugada se enseña el día hasta las 10 para que no salga vacío.
+            let now = max(Date.now, Calendar.current.startOfDay(for: .now).addingTimeInterval(10 * 3600))
+            var inputs = DemoData.inputs()
+            if var today = inputs.popLast() {
+                today.heartRate.removeAll { $0.date > now }
+                today.hrvSamples.removeAll { $0.date > now }
+                today.workoutInfos.removeAll { $0.start > now }
+                inputs.append(today)
+            }
+            var last = inputs.last?.heartRate.last
+            if let date = last?.date { last?.date = min(date, .now) }
+            return (ScoreEngine.compute(inputs, profile: profile, now: now), last)
         }.value
         guard demoMode else { return }
         days = computed
@@ -225,12 +239,9 @@ final class AppModel: ObservableObject {
             Stress.now(recentHR: [hr], recentHRV: [], recentSteps: 0, restingHR: computed.last?.restingHR,
                        reference: computed.last?.stressReference, at: hr.date)
         }
-        let past = (computed.last?.stressTimeline ?? []).filter { p in
-            computed.last.map { $0.date.addingTimeInterval(Double(p.minute) * 60) <= .now } ?? false
-        }
         live = LiveState(stress: stress, heartRate: lastHR?.value, battery: computed.last?.batteryNow,
                          date: lastHR?.date ?? .now, recovering: recovering)
-            .remembering(nil, timeline: past, day: computed.last?.date)
+            .remembering(nil, timeline: computed.last?.stressTimeline ?? [], day: computed.last?.date)
         message = "Modo demo: datos inventados"
     }
 

@@ -203,6 +203,55 @@ jobs:
             echo "@@IMG $n"; base64 -b 3000 -i "mini/$n.jpg"; echo "@@END"
           done
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+
+  # Recorre la app como un usuario. En su propio Mac: tras decenas de capturas el simulador se cae.
+  pruebas:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Herramientas
+        run: |
+          # Binario oficial: en Intel, Homebrew lo compilaría desde cero (9 minutos).
+          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
+          rm xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Compilar para el simulador
+        run: |
+          set -o pipefail
+          xcodegen generate
+          xcodebuild -project Pulso.xcodeproj -scheme Pulso -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:" build.log | sort -u | head -40; tail -n 20 build.log; exit 1; }
+
+      - name: Arrancar el simulador
+        run: |
+          DEV=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          ios=[(k,v) for k,v in d.items() if "iOS" in k]
+          ios.sort()
+          names=[x for k,v in ios[::-1] for x in v if x["name"].startswith("iPhone")]
+          pro=[x for x in names if "Pro" in x["name"] and "Max" not in x["name"]]
+          print((pro or names)[0]["udid"])')
+          echo "Simulador: $DEV"
+          echo "DEV=$DEV" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+
       - name: Pruebas de interfaz (XCUITest en el simulador)
         run: |
           set -o pipefail
@@ -211,12 +260,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO > uitest.log 2>&1 \
             || { grep -E "error:|failed|Fatal|crash" uitest.log | sort -u | head -60; tail -n 40 uitest.log; exit 1; }
           grep -E "Test Case .*(passed|failed)|Executed" uitest.log | tail -n 20
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: capturas
-          path: capturas
 
       - uses: actions/upload-artifact@v4
         if: failure()

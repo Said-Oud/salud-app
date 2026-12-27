@@ -323,8 +323,15 @@ extension StatTile where Accessory == EmptyView {
 // MARK: - Textos
 
 enum Copy {
-    static func headline(_ recovery: Int?) -> String {
-        guard let r = recovery else { return "Aún te estoy conociendo" }
+    /// Noches con HRV que hacen falta: 5 para conocerte y la de hoy para comparar.
+    static let nightsNeeded = 6
+
+    /// Por qué no hay recuperación: aún no has dormido, falta historial o anoche no hubo datos.
+    static func headline(_ recovery: Int?, awaitingSleep: Bool = false, nights: Int = 0) -> String {
+        guard let r = recovery else {
+            if awaitingSleep { return "Hora de descansar" }
+            return nights < nightsNeeded ? "Aún te estoy conociendo" : "Sin datos de anoche"
+        }
         switch r {
         case 67...: return "Listo para darlo todo"
         case 34..<67: return "Día para ir con calma"
@@ -332,9 +339,12 @@ enum Copy {
         }
     }
 
-    static func body(_ recovery: Int?) -> String {
+    static func body(_ recovery: Int?, awaitingSleep: Bool = false, nights: Int = 0) -> String {
         guard let r = recovery else {
-            return "Necesito al menos 5 noches con HRV del reloj para calcular tu recuperación. Mientras tanto, ya puedes ver tu sueño y tu estrés."
+            if awaitingSleep { return "Tu recuperación aparecerá cuando te despiertes. Duerme con el reloj puesto." }
+            return nights < nightsNeeded
+                ? "Necesito \(nightsNeeded) noches con HRV del reloj para calcular tu recuperación. Mientras tanto, ya puedes ver tu sueño y tu estrés."
+                : "El reloj no midió tu HRV esta noche. Llévalo al dormir y la recuperación volverá mañana."
         }
         switch r {
         case 67...: return "Tu cuerpo se ha recuperado bien. Buen día para entrenar fuerte o probar algo nuevo."
