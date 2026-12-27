@@ -424,7 +424,7 @@ struct NowMedium: View {
             VStack(alignment: .leading, spacing: 1) {
                 WidgetTitle(text: "Energía", symbol: "bolt.fill", tint: data.energyTint)
                 Text(data.battery.map { "\($0)%" } ?? "—")
-                    .font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(data.energyTint)
+                    .font(.system(size: 38, weight: .bold, design: .rounded)) // sin color: en amarillo no se lee sobre claro
                     .contentTransition(.numericText()).widgetAccentable()
                 Text(data.battery.map { Battery.label($0) } ?? "Sin datos").font(.system(.footnote, design: .rounded, weight: .bold))
                 Spacer(minLength: 0)
